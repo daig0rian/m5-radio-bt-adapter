@@ -16,3 +16,6 @@ _autosave-*
 
 # KiCad の確認用の画像と検査の報告（hardware/tools/render.py が出す）
 hardware/*/render/
+
+# 他社の資料（データシート・取扱説明書など）。著作物なのでコミットしない
+/references/

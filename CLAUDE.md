@@ -8,6 +8,7 @@
 - ドキュメント・画面の表示文言・コメントは**日本語**。
 - 本書の「事実」は、公式資料・データシート・SDK のソース・実機で確かめたもの。資料だけで実機で確かめていないものは、そう書く。
 - リポジトリ名・製品名に他社の商標（B+COM、SENA、Cardo、八重洲無線の機種名など）を入れない。README に「〜に対応」と書く程度にとどめる。
+- 他社の資料（データシート・取扱説明書・回路図など）の写しは `references/` に置く。著作物なので gitignore してあり、コミットしない。ほかの人の手元にはないので文書からはリンクせず、「参考資料」に資料名・発行元・文書番号や版・入手先を書いて、ほかの人も同じものを探せるようにする。本文では資料名で出どころを書く。
 - インカムとの接続（HFP AG）は m5-intercom-recorder と同じ実装を使う。そちらの CLAUDE.md の「確認した事実」は、ここでも前提として扱う。
 
 ## 目的
@@ -193,9 +194,9 @@ KiCad の画面を初めて開くときは、ライブラリの設定を既定�
 
 資料による。実機ではまだ確かめていない。
 
-- MIC ジャック（7 ピン、CT-M11 の資料）：1 MIC 2、2 5V、3 SP OUT L、4 SW1、5 SW2、6 GND、7 SP OUT R。
+- MIC ジャック（7 ピン、CT-M11 の取扱説明書）：1 MIC 2、2 5V、3 SP OUT L、4 SW1、5 SW2、6 GND、7 SP OUT R。
   - L と R が共通の GND に戻るので、BTL ではない可能性が高い。
-  - PTT は SW1・SW2 に抵抗を挟んで GND に落とす回路で、抵抗の値でキーを区別しているらしい（資料から読み取った値が怪しい）。
+  - PTT スイッチをつなぐときは、SW1・SW2 をそれぞれ 390kΩ を通してまとめ、スイッチで GND に落とす（CT-M11 の取扱説明書の接続例 1）。SW1・SW2 は、抵抗の値でキーを区別しているらしい。
 - EXT SPK は 3 極の 3.5mm ステレオジャックで、4Ω。音量は本体のボリュームに従う。8W の AF アンプを内蔵する。
 - ステレオで出るのは FM 放送と外部入力（LINE IN）。アマチュア無線の受信音はモノラル。
 
@@ -226,19 +227,24 @@ m5-intercom-recorder の CLAUDE.md の事実から。
   - どちらも WM8731 をマスタ、ESP32 をスレーブにすれば解消する。
 - 当時の方針で引き継ぐこと：配線はきれいに、すぐ外せてすぐ付けられるように（再現性）。プログラムは最小限から始める。
 
-## 参考リンク
+## 参考資料
+
+本書の事実の出どころ。「手元」は、`references/` の中のファイル名。
 
 - m5-intercom-recorder：https://github.com/daig0rian/m5-intercom-recorder
 - ESP-IDF I2S（ESP32 の MCLK は GPIO0・1・3）：https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/peripherals/i2s.html
 - M5Stack Core2：https://docs.m5stack.com/en/core/Core2
-- Core2 の回路図（本体）：https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/644/CORE2_V1.0_SCH.pdf
+- Core2 の回路図（本体、V1.0）：https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/644/CORE2_V1.0_SCH.pdf
 - Core2 の回路図（電池ボトム）：https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/644/CORE2_EXT_Board.pdf
 - M5Stack Basic（Proto の印字と同じ M-Bus の表）：https://docs.m5stack.com/en/core/basic_v2.7
 - TLV320AIC3204：https://www.ti.com/product/TLV320AIC3204
 - AIC3204 を MCLK なしで動かす（TI E2E）：https://e2e.ti.com/support/audio-group/audio/f/audio-forum/440603/tlv320aic3204-without-mclk
 - Cirrus Logic の生産終了品（WM8731）：https://cirrus.com/products/eol
 - MIKROE-506 の WM8731 と 12.288MHz の水晶（Arduino の例）：https://github.com/soundspotter/ArduinoUNO_AudioCodecMikroe506
-- MIKROE-506 のマニュアル（REV 1.01、回路図つき）：https://download.mikroe.com/documents/add-on-boards/other/audio-and-voice/audio-codec-proto/audio-codec-proto-manual-v100.pdf
-- FTM-10 シリーズのケーブル CT-M11：https://manualmachine.com/yaesu/ctm11/10584839-user-manual
+- MIKROE-506 のマニュアル（MikroElektronika、REV 1.01、回路図つき）：https://download.mikroe.com/documents/add-on-boards/other/audio-and-voice/audio-codec-proto/audio-codec-proto-manual-v100.pdf
+- CT-M11 の取扱説明書（八重洲無線、文書番号 EAF86X702）：CT-M11 に同梱の紙。FTM-10 シリーズと VX-8 の端子表と、接続例の回路図。
+  - 手元：`ct-m11-manual.pdf`（スキャン）
+- CT-M11 の説明書の Web 版：https://manualmachine.com/yaesu/ctm11/10584839-user-manual
+  - 上の紙とは別物で、回路図の情報が紙より少ない。
 - Module13.2 Proto：https://docs.m5stack.com/en/module/Module13.2_Proto
 - Bus Socket DIP 13.2：https://docs.m5stack.com/en/accessory/bus_socket_dip_13.2

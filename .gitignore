@@ -5,3 +5,14 @@ sdkconfig.old
 .vscode/
 eim_config.toml
 CLAUDE.local.md
+
+# KiCad の個人用のファイル（画面の状態・バックアップ・ロック）
+*.kicad_prl
+*-backups/
+fp-info-cache
+_autosave-*
+\#auto_saved_files#
+~*.lck
+
+# KiCad の確認用の画像と検査の報告（hardware/tools/render.py が出す）
+hardware/*/render/

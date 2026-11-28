@@ -1,0 +1,5 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "m5stack") (type "KiCad") (uri "${KIPRJMOD}/../lib/m5stack.kicad_sym") (options "") (descr "M5Stack の記号（このリポジトリで作ったもの）"))
+	(lib (name "modules") (type "KiCad") (uri "${KIPRJMOD}/../lib/modules.kicad_sym") (options "") (descr "外付けのモジュールの記号（このリポジトリで作ったもの）"))
+)

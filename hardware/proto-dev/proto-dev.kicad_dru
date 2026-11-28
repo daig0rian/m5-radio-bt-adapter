@@ -1,0 +1,16 @@
+(version 1)
+
+# 穴あき基板（参照番号 BRD1）の小さい穴（径 1.5mm 未満）は、
+# 部品の足が差さり、被覆線が上を通るので、穴との重なりと隙間を指摘しない。
+# 足が穴からずれていないかは hardware/tools/check_grid.py で確かめる。
+# 被覆線は図では 0.5mm で描くが、実物は 0.95mm。
+# 実物の太さで、ほかの信号のパッドから 0.2mm 離れるようにする（図の線の縁から 0.425mm）。
+(rule "wire_real_width"
+	(condition "A.Type == 'Track' && B.Type == 'Pad'")
+	(constraint clearance (min 0.425mm)))
+
+(rule "perf_holes"
+	(severity ignore)
+	(condition "A.memberOfFootprint('BRD1') && A.Pad_Type == 'NPTH, mechanical' && A.Hole_Size_X < 1.5mm")
+	(constraint hole_clearance (min 0mm))
+	(constraint hole_to_hole (min 0mm)))

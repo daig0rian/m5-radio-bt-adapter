@@ -59,29 +59,66 @@
   - GPIO1：UART0 の TX（USB シリアルのログ）。MCLK に使うとログが出せなくなる。
   - GPIO3：UART0 の RX。USB シリアル変換チップが駆動しているので、出力に使うとぶつかる。
 - 内蔵マイクと IMU は、電池ボトムの拡張ボードにある（モジュールを積むときは電池ボトムを外す。電池と拡張ボードは分けられる）。M5GO Bottom2 のマイクも G0（CLK）・G34（DATA）につながる。
+- 内部の I2C（G21 / G22）には、本体に 2.2kΩ のプルアップ（R57・R58）がある。電池ボトムにはない。このバスには AXP192（0x34）・タッチの FT6336U（0x38）・RTC の BM8563（0x51）・電池ボトムの IMU の MPU6886（0x68）が載る。Port A（G32 / G33）のプルアップは 5.1kΩ（R59・R60）。
 - m5-intercom-recorder で分かっている制約（そちらの CLAUDE.md）。
   - IRAM はほぼ満杯（残り約 290 バイト）。I2S のドライバ・リサンプラ・A2DP を足すとあふれるおそれがある。
   - 画面の描き直しが多いと SCO の送信の列があふれ、音が途切れる。
 
 ### ピンの割り当て（案）
 
-| 信号 | Core2 | 備考 |
-|---|---|---|
-| BCLK | G19 | |
-| LRCK（WCLK） | G27 | |
-| ESP32 → コーデック | G26 | |
-| コーデック → ESP32 | G35 | 入力専用ピンで足りる |
-| I2C | G21 / G22 | 内部の I2C。WM8731 は 0x1A、AIC3204 は 0x18 |
-| PTT 出力 | G25 | 仮 |
+| 信号 | Core2 | M-Bus | 備考 |
+|---|---|---|---|
+| BCLK | G19 | 22 | |
+| LRCK（WCLK） | G27 | 21 | |
+| ESP32 → コーデック | G26 | 10 | |
+| コーデック → ESP32 | G35 | 2 | 入力専用ピンで足りる |
+| I2C | G21 / G22 | 17 / 18 | 内部の I2C。WM8731 は 0x1A、AIC3204 は 0x18 |
+| PTT 出力 | G25 | 8 | 仮 |
+| 電源 | 3V3 / GND | 12 / 1・3・5 | |
 
 - G0・G2・G34・G12（内蔵スピーカー・マイク）は使わない。
 - MIKROE-506 のときは WM8731 がマスタ（基板の 12.288MHz の水晶で動く）で、BCLK と LRCK は ESP32 への入力になる。AIC3204 のときは ESP32 がマスタで、向きが逆になる。
 
 ### 開発用の接続（Core2 ＋ MIKROE-506）
 
-- Core2 と電池ボトムの間に M5Stack の Module13.2 Proto（M032）を挟み、上の表のピンだけ配線して、ピンヘッダに出す。MIKROE-506 は外に置き、短いジャンパー線でつなぐ。
-- MIKROE-506 のピンは SCK（BCLK）、MISO（ADC のデータ）、MOSI（DAC のデータ）、ADCL・DACL（LR クロック）、SDA・SCL。MCLK はピンに出ていない。
+- Core2 と電池ボトムの間に M5Stack の Module13.2 Proto（M032）を挟み、上の表のピンだけ配線して、L 型のピンソケット（メス、1×11）に出す。回路図と実装図は [hardware/proto-dev/](hardware/proto-dev/)、手持ちの機器の写真は [docs/images/](docs/images/)。
+  - ソケットは黒い面（部品面）に付ける。付ける辺は、白い面を「PROTO-13.2」が読める向きに置いたときの右の辺。ケースのスリットは黒い面の側にしかないので、その辺のスリットを開けて、ソケットを外に向ける。
+  - MIKROE-506 の L 型のオスのヘッダを、ソケットに直接差す（ケーブルは使わない）。並びは MIKROE-506 のヘッダと同じで、SCK が M-Bus から遠い側。
+  - 線はすべて黒い面に這わせる、太さ 0.95mm の被覆線。色は役目で分ける。
+
+    | 線 | 色 |
+    |---|---|
+    | GND | 黒 |
+    | 3.3V | 赤 |
+    | BCLK（SCK） | 黄 |
+    | LRCK（DACL） | 橙 |
+    | DACDAT（MOSI、ESP32 → コーデック） | 緑 |
+    | ADCDAT（MISO、コーデック → ESP32） | 紫 |
+    | SDA | 白 |
+    | SCL | 灰 |
+    | （予備） | 茶・青 |
+
+  - 線は束にして、ソケットのすぐ内側（16・17 列）を上がる。下の段のパッドへは、パッドの下の印字の帯から入る。上の段のパッドへは、上の帯（M-Bus のソケットとの間）から入る（0.95mm の線は、パッドの間を通れない）。0〜15 列 × 4〜11 行と下の 2 行は空けておく。印字の帯の文字は、線の下になる。
+  - 確かめていないこと：ソケットを付ける辺の窓は、寸法図から中央の 30mm と読んだ（ソケットの幅は 27.9mm）。
+- Module13.2 Proto（手持ちは V1.2）の M-Bus の脇の印字は、M5Stack Basic のピン名（公式の Basic の M-Bus の表と 30 ピンすべて一致）。Core2 とは 9・15・16・19〜23・25・27・29 番がちがうので、印字ではなく M-Bus の番号で配線する。
+
+  | MIKROE-506 | Core2 | Proto の印字 |
+  |---|---|---|
+  | SCK | G19 | **G13** |
+  | DACL | G27 | **G12** |
+  | MOSI | G26 | G26 |
+  | MISO | G35 | G35 |
+  | SDA / SCL | G21 / G22 | G21 / G22 |
+  | 3.3V / GND | 3V3 / GND | 3V3 / GND |
+
+  - 印字の「G19」（9 番）は、Core2 では G38（液晶と microSD の MISO）。
+- MIKROE-506 は、手持ちが HW REV 1.02。公開されているマニュアルと回路図は REV 1.01。
+  - ヘッダは 1 列 11 ピンで、並びは SCK・MISO・MOSI・ADCL・DACL・SDA・SCL・3.3V・GND・LLINEIN・RLINEIN（実機の印字）。REV 1.01 は LINE IN がなく 9 ピン。MCLK はどちらも出ていない。
+  - R3・R4・R5 は 51Ω（実機の表示 51R0）。REV 1.01 の回路図では SCK・MISO・MOSI の直列抵抗で、27Ω・27Ω・1kΩ。
+  - I2C のプルアップ R1・R2 は 1kΩ（実機の表示 1001）。
+  - REV 1.01 の回路図による（REV 1.02 では確かめていない）：MODE と CSB は GND で、I2C・アドレス 0x1A。水晶は 12.288MHz。ジャックは CN23 がマイク入力（MICBIAS つき）、CN22 がヘッドホン出力。
 - WM8731 をマスタにすると ADCL と DACL は同じタイミングで出るので、ESP32 には DACL だけをつなぐ。
+- I2C のプルアップは、MIKROE-506 の 1kΩ と Core2 の 2.2kΩ が並列になって約 690Ω。L（0.4V）のとき約 4.2mA 流れ、I2C の規格（3mA で 0.4V 以下）を超える。まずそのままつなぎ、通信を取りこぼすようなら R1・R2 の片足を浮かせる（Core2 の 2.2kΩ だけで約 1.3mA）。
 
 ### 本番の基板
 
@@ -107,6 +144,47 @@
   - マイクの DC 電流でマイクの有無や PTT を見る機種では、抵抗でマイクの DC 負荷をまねる。
 - PTT：PhotoMOS リレー（TLP222A、AQY212 など）。絶縁され、極性を問わない。
 - RF の回り込み対策：コネクタの近くで各線に 100pF〜1nF、ケーブルにフェライト、シールド線。
+
+## 回路図と実装図（KiCad）
+
+回路図・穴あき基板の実装図・本番の基板は、KiCad 10 で描く（winget の KiCad.KiCad）。KiCad のファイルはテキストなので、KiCad の画面で直しても、テキストで直してもよい。画面を開かずに、kicad-cli と KiCad 付属の Python（pcbnew）で検査と画像出しができる。
+
+### ファイル
+
+| 場所 | 中身 |
+|---|---|
+| `hardware/lib/m5stack.kicad_sym` | Core2 の M-Bus の記号（ピン番号は M-Bus の番号、ピン名は Core2 の GPIO 名） |
+| `hardware/lib/modules.kicad_sym` | 外付けのモジュールの記号（MIKROE-506。基板には載らない設定） |
+| `hardware/lib/m5stack.pretty/` | Module13.2 Proto の基板の部品。`gen_proto13_2.py` が元のデータで、部品はそこから生成する。直すときはスクリプトを直す |
+| `hardware/proto-dev/` | 開発用の Proto（Core2 ＋ MIKROE-506）の回路図と実装図 |
+| `hardware/tools/update_pcb.py` | 回路図に合わせて基板の部品と線の名前を更新する（画面の F8 の代わり） |
+| `hardware/tools/check_grid.py` | 穴あき基板で、部品の足とビアがすべて穴の上にあるかを確かめる |
+| `hardware/tools/render.py` | ERC・DRC・穴の検査を実行し、回路図・基板の表と裏・3D の画像を `<プロジェクト>/render/` に出す。表の図では、被覆線をその色で塗り、線の名前の凡例を付ける |
+
+### 穴あき基板の描き方
+
+- 穴あき基板は、基板全体を 1 つの部品にし、参照番号を BRD1 にする。表（F）は部品を載せる面、裏（B）はその反対の面。基板の層の色（stackup）は実物に合わせ、3D の画像で面を見分けられるようにする（Proto は表が黒、裏が白）。
+- 本物の接続点（Proto なら M-Bus の脇のパッド）だけを銅のパッドにする。ほかの穴は銅のない本物の穴（NPTH）にして、3D に穴として出す。2D の図のために、穴の輪を User.1 に絵としても描く。
+  - 実物の穴にある銅の輪は描かない。描くと、被覆線が穴の上を通るだけでショート扱いになる。
+- 被覆線は、色ごとに内層を 1 つ使って描く。KiCad の線は銅のパターンで、被覆の考えがなく、同じ層で重なると接触と判定するため。
+  - 層の名前を「被覆線_黒」のように色にする。色が違う線どうしは、重なっても交差しても接触にならない。線がほかの信号のパッドに触れることと、つなぎ忘れは、これまでどおり DRC で見つかる。
+  - 銅の層の数は、使う色の数 ＋ 2（表と裏）を偶数に切り上げる。F.Cu・B.Cu は、裸の線やはんだのブリッジに使う。ビアは、空き穴をくぐらせて反対の面へ移るところ。
+  - 図の線は、束を見分けられるように 0.5mm で描く。実物の太さ（0.95mm）で、ほかの信号のパッドから 0.2mm 離れているかは、`*.kicad_dru` の決まり（wire_real_width）で確かめる。パッドの間をすり抜ける道は、ここで止まる。
+- 後から回路を載せる場所を残すため、線は基板の端と、穴のない帯（印字の帯）に寄せ、穴あきの部分を空けておく。
+- 部品の足は穴に差さり、線は穴の上を通るので、穴あき基板では次の検査を外す。
+  - `*.kicad_dru` の決まりで、BRD1 の小さい穴（径 1.5mm 未満）との重なりと隙間を指摘しない。
+  - プロジェクトの設定で、穴の重なり・部品の外形の中の穴・はんだレジストの開口・印刷のはみ出しの検査を外す（どれも製造する基板のための検査）。
+  - 外した代わりに、足やビアが穴からずれていないかを `check_grid.py` で確かめる。
+- Core2 の中でつながっているパッド（GND の 1・3・5 番）は、部品の jumper_pad_groups でつながったものとして扱う。
+
+### 回し方
+
+1. 回路図を直す。
+2. 基板に反映する。画面なら F8。画面を開かずにやるなら、`kicad-cli sch export netlist` で作ったネットリストを `update_pcb.py` に渡す（ライブラリの部品を直したときは `--refresh`）。
+3. 部品を置いて、線を引く（画面か、pcbnew のスクリプト）。
+4. `render.py` を実行し、ERC のエラー 0、DRC のつなぎ忘れ 0、回路図との不一致 0、足とビアがすべて穴の上にあることを確かめて、画像を見る。
+
+KiCad の画面を初めて開くときは、ライブラリの設定を既定（標準のライブラリを使う）にする。設定するまでは、ERC と DRC に「標準のライブラリが設定にない」という警告が出る。
 
 ## FTM-10S について分かっていること
 
@@ -150,10 +228,14 @@ m5-intercom-recorder の CLAUDE.md の事実から。
 - m5-intercom-recorder：https://github.com/daig0rian/m5-intercom-recorder
 - ESP-IDF I2S（ESP32 の MCLK は GPIO0・1・3）：https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/peripherals/i2s.html
 - M5Stack Core2：https://docs.m5stack.com/en/core/Core2
+- Core2 の回路図（本体）：https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/644/CORE2_V1.0_SCH.pdf
+- Core2 の回路図（電池ボトム）：https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/644/CORE2_EXT_Board.pdf
+- M5Stack Basic（Proto の印字と同じ M-Bus の表）：https://docs.m5stack.com/en/core/basic_v2.7
 - TLV320AIC3204：https://www.ti.com/product/TLV320AIC3204
 - AIC3204 を MCLK なしで動かす（TI E2E）：https://e2e.ti.com/support/audio-group/audio/f/audio-forum/440603/tlv320aic3204-without-mclk
 - Cirrus Logic の生産終了品（WM8731）：https://cirrus.com/products/eol
 - MIKROE-506 の WM8731 と 12.288MHz の水晶（Arduino の例）：https://github.com/soundspotter/ArduinoUNO_AudioCodecMikroe506
+- MIKROE-506 のマニュアル（REV 1.01、回路図つき）：https://download.mikroe.com/documents/add-on-boards/other/audio-and-voice/audio-codec-proto/audio-codec-proto-manual-v100.pdf
 - FTM-10 シリーズのケーブル CT-M11：https://manualmachine.com/yaesu/ctm11/10584839-user-manual
 - Module13.2 Proto：https://docs.m5stack.com/en/module/Module13.2_Proto
 - Bus Socket DIP 13.2：https://docs.m5stack.com/en/accessory/bus_socket_dip_13.2

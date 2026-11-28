@@ -10,8 +10,8 @@
 画像と検査の報告は <プロジェクト>/render/ に出す（git には入れない）。
 kicad-cli は環境変数 KICAD_CLI、なければ既定のインストール先から探す。
 
-穴あき基板の被覆線は、色ごとの内層（名前が「被覆線_黒」など）に描いてある。
-表の図では、その層の線を名前の色で塗り、線の名前の凡例を付ける。
+穴あき基板の被覆線は、面と色ごとの内層（名前が「被覆線_裏_黒」など。表 は部品面、裏 はその反対）に描いてある。
+その面の図で、線を名前の色で塗り、線の名前の凡例を付ける。
 """
 
 import os
@@ -79,23 +79,36 @@ def raster(src, clip, zoom):
 
 
 def wire_layers(pcb_text):
-    """色の名前が付いた層（被覆線_黒 など）と、その層にある線の名前。"""
+    """面と色の名前が付いた層（被覆線_裏_黒 など）。{面: [(層, 色, その層にある線の名前)]}"""
     nets = {}
     for layer, net in re.findall(r'\(segment\s.*?\(layer "([^"]+)"\)\s*\(net "([^"]*)"\)', pcb_text, flags=re.S):
         nets.setdefault(layer, set()).add(net.lstrip("/"))
-    found = re.findall(r'\(\d+ "(In\d+\.Cu)" signal "被覆線_(.)"\)', pcb_text)
-    return [(layer, color, sorted(nets.get(layer, []))) for layer, color in found if color in WIRE_COLORS]
+    sides = {"表": [], "裏": []}
+    for layer, side, color in re.findall(r'\(\d+ "(In\d+\.Cu)" signal "被覆線_(表|裏)_(.)"\)', pcb_text):
+        if color in WIRE_COLORS:
+            sides[side].append((layer, color, sorted(nets.get(layer, []))))
+    return sides
 
 
-def front_with_wires(cli, pcb, out, common, wires, width_px=1400):
-    """表の図：板・穴・印字の上に、被覆線を色で塗って重ね、いちばん上にパッドを描く。"""
-    parts = {"base": "Edge.Cuts,User.1,F.SilkS,F.Fab", "pads": "F.Cu"}
-    for name, layers in parts.items():
-        run(cli, "pcb", "export", "svg", *common, "-l", layers, "-o", str(out / f"front-{name}.svg"), str(pcb))
+SIDES = {  # 面: (出力の名前, 板・印字の層, パッドの層, 左右反転するか, パッドの上に白で描く層)
+    "表": ("front", "Edge.Cuts,User.1,F.SilkS,F.Fab", "F.Cu", False, None),
+    "裏": ("back", "Edge.Cuts,User.1,B.SilkS,B.Fab", "B.Cu", True, "User.2"),  # User.2：裏から見たパッドの名前
+}
+
+
+def side_with_wires(cli, pcb, out, common, side, wires, width_px=1400):
+    """その面の図：板・穴・印字の上に、被覆線を色で塗って重ね、いちばん上にパッドを描く。"""
+    name, base_layers, pad_layer, mirror, label_layer = SIDES[side]
+    common = common + (["--mirror"] if mirror else [])
+    for part, layers in (("base", base_layers), ("pads", pad_layer)):
+        run(cli, "pcb", "export", "svg", *common, "-l", layers, "-o", str(out / f"{name}-{part}.svg"), str(pcb))
+    if label_layer:
+        run(cli, "pcb", "export", "svg", *common, "--black-and-white", "-l", label_layer,
+            "-o", str(out / f"{name}-labels.svg"), str(pcb))
     for layer, _, _ in wires:
         run(cli, "pcb", "export", "svg", *common, "--black-and-white", "-l", layer,
-            "-o", str(out / f"front-{layer}.svg"), str(pcb))
-    files = [out / "front-base.svg", out / "front-pads.svg"] + [out / f"front-{l}.svg" for l, _, _ in wires]
+            "-o", str(out / f"{name}-{layer}.svg"), str(pcb))
+    files = [out / f"{name}-base.svg", out / f"{name}-pads.svg"] + [out / f"{name}-{l}.svg" for l, _, _ in wires]
 
     box, page_rect = content_box(files[0])
     for f in files[1:]:
@@ -106,10 +119,13 @@ def front_with_wires(cli, pcb, out, common, wires, width_px=1400):
     img = Image.new("RGBA", (round(box.width * zoom), round(box.height * zoom)), (255, 255, 255, 255))
     img.alpha_composite(raster(files[0], box, zoom).resize(img.size))
     for layer, color, _ in wires:
-        mask = raster(out / f"front-{layer}.svg", box, zoom).resize(img.size).getchannel("A")
+        mask = raster(out / f"{name}-{layer}.svg", box, zoom).resize(img.size).getchannel("A")
         img.paste((70, 70, 70, 255), mask=mask.filter(ImageFilter.MaxFilter(5)))  # 白い線も見えるように縁を付ける
         img.paste(WIRE_COLORS[color] + (255,), mask=mask)
     img.alpha_composite(raster(files[1], box, zoom).resize(img.size))
+    if label_layer:
+        mask = raster(out / f"{name}-labels.svg", box, zoom).resize(img.size).getchannel("A")
+        img.paste((255, 255, 255, 255), mask=mask)
 
     # 凡例（色と線の名前）
     font = ImageFont.load_default(size=26)
@@ -125,7 +141,7 @@ def front_with_wires(cli, pcb, out, common, wires, width_px=1400):
     full = Image.new("RGB", (img.width, img.height + legend.height), "white")
     full.paste(img.convert("RGB"), (0, 0))
     full.paste(legend.convert("RGB"), (0, img.height))
-    full.save(out / "front.png")
+    full.save(out / f"{name}.png")
 
 
 def summary(report):
@@ -165,13 +181,14 @@ def main(project_dir):
     # 穴の形は描かない（穴あき基板の穴は User.1 の輪の絵で見せる。本物の穴を描くと線の上に黒い点が重なる）
     common = ["--mode-single", "--page-size-mode", "1", "--exclude-drawing-sheet", "--drill-shape-opt", "0"]
     wires = wire_layers(pcb.read_text(encoding="utf-8"))
-    if wires:
-        front_with_wires(cli, pcb, out, common, wires)
-    else:
-        run(cli, "pcb", "export", "svg", *common, "-l", FRONT_LAYERS, "-o", str(out / "front.svg"), str(pcb))
-        to_png(out / "front.svg", out / "front.png", 1400)
-    run(cli, "pcb", "export", "svg", *common, "--mirror", "-l", BACK_LAYERS, "-o", str(out / "back.svg"), str(pcb))
-    to_png(out / "back.svg", out / "back.png", 1400)
+    for side, (name, _, _, mirror, _) in SIDES.items():
+        if wires[side]:
+            side_with_wires(cli, pcb, out, common, side, wires[side])
+        else:
+            layers = FRONT_LAYERS if side == "表" else BACK_LAYERS
+            run(cli, "pcb", "export", "svg", *common, *(["--mirror"] if mirror else []), "-l", layers,
+                "-o", str(out / f"{name}.svg"), str(pcb))
+            to_png(out / f"{name}.svg", out / f"{name}.png", 1400)
 
     for side in ("top", "bottom"):
         run(cli, "pcb", "render", "--side", side, "--quality", "high", "--width", "1400", "--height", "1000",

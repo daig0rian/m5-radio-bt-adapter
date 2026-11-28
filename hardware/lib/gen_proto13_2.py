@@ -82,6 +82,8 @@ HY20 = [(-18.88, 5.89 + 2.0 * i) for i in range(4)]  # HY2.0-4P（2.0mm ピッ�
 VH396_X = [round(3.96 * (4 - i), 2) for i in range(9)]  # VH3.96 の端子 1〜9（1 が右端）
 VH396_HOLE_Y = row(12)
 VH396_SLOT_Y = 17.05
+MBUS_LEG_Y_TOP = -22.0      # 白い面の M-Bus のコネクタの足（上の列）
+MBUS_LEG_Y_BOTTOM = -16.1   # 白い面の M-Bus のコネクタの足（下の列。上の段のパッドの 3.4mm 上）
 
 
 def stroke(w):
@@ -152,6 +154,18 @@ def build():
     for k in range(2, 17):
         for m in (-2, -1):
             items.append(circle(col(k), row(m), 0.4, "F.Fab", 0.1, False))
+
+    # 白い面の M-Bus のコネクタ：オスのピンの台と、外へ 1.7mm ほど出ている足（写真から読んだ）。
+    # 足は M-Bus の信号の銅だが、つなぐ対象ではないので絵だけ。白い面に線を通すときはよける
+    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        items.append(line(round(a[0], 3), round(a[1], 3), round(b[0], 3), round(b[1], 3), "B.Fab", 0.15))
+    for k in range(2, 17):
+        for leg_y in (MBUS_LEG_Y_TOP, MBUS_LEG_Y_BOTTOM):
+            x = col(k)
+            items += [line(round(x - 0.45, 3), round(leg_y - 0.45, 3), round(x + 0.45, 3), round(leg_y - 0.45, 3), "B.Fab", 0.1),
+                      line(round(x + 0.45, 3), round(leg_y - 0.45, 3), round(x + 0.45, 3), round(leg_y + 0.45, 3), "B.Fab", 0.1),
+                      line(round(x + 0.45, 3), round(leg_y + 0.45, 3), round(x - 0.45, 3), round(leg_y + 0.45, 3), "B.Fab", 0.1),
+                      line(round(x - 0.45, 3), round(leg_y + 0.45, 3), round(x - 0.45, 3), round(leg_y - 0.45, 3), "B.Fab", 0.1)]
     items.append(text("M-Bus", 0, round(y0 - 0.9, 3), "F.Fab", 1.0))
 
     # 脇のパッドの印字（GND と HPWR は 3 本ぶんにまとめて 1 つ）
@@ -188,6 +202,11 @@ def build():
 
     # 白い面の目印
     items.append(text("PROTO-13.2", -10.8, -7.6, "B.SilkS", 1.5, mirror=True))
+
+    # 白い面には印字がないので、裏の図のために、脇のパッドの中に黒い面の印字名を User.2 に描く（裏から読める向き）
+    for n, s in SILK.items():
+        x, y = mbus_pad_xy(n)
+        items.append(text(s, x, y, "User.2", 0.5 if len(s) < 4 else 0.4, mirror=True))
 
     # 脇のパッド（番号は M-Bus の番号）。ここだけが本物の銅。
     # GND の 1・3・5 番は Core2 の中でつながっているので、jumper_pad_groups でつながったものとして扱う

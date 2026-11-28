@@ -1,0 +1,5 @@
+dependencies:
+  idf: ">=5.5"
+  # m5-intercom-recorder と同じ版。0.3.0 は互換性を崩す変更を含むため 0.2 系に固定
+  m5stack/m5unified: "~0.2.29"
+  m5stack/m5gfx: "~0.2.36"

@@ -19,3 +19,9 @@ hardware/*/render/
 
 # 他社の資料（データシート・取扱説明書など）。著作物なのでコミットしない
 /references/
+
+# ESP-IDF のビルドの産物（firmware/）。sdkconfig は sdkconfig.defaults から作られる
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old

@@ -10,14 +10,24 @@ KiCad に付いている Python で実行する（pcbnew を使うため）。re
 ずれがあれば一覧を出して、終了コード 1 で終わる。
 """
 
+import math
 import sys
 
 import pcbnew
 
+# 標準の部品の足の間隔（5.00mm など）は、穴の間隔（2.54mm の倍数）と少しずれる。
+# 穴は径 1.0mm、足は 0.6mm 前後なので、0.1mm までのずれは差さる
+TOLERANCE_MM = 0.1
+
 
 def key(p):
-    """位置を 0.01mm 単位にまるめて比べる。"""
+    """位置（mm）。表示のために 0.01mm 単位にまるめる。"""
     return (round(pcbnew.ToMM(p.x), 2), round(pcbnew.ToMM(p.y), 2))
+
+
+def on_hole(p, holes):
+    x, y = key(p)
+    return any(math.hypot(x - hx, y - hy) <= TOLERANCE_MM for hx, hy in holes)
 
 
 def main(board_path, perf_ref="BRD1"):
@@ -33,10 +43,10 @@ def main(board_path, perf_ref="BRD1"):
         if fp is perf:
             continue
         for p in fp.Pads():
-            if p.HasHole() and key(p.GetPosition()) not in holes:
+            if p.HasHole() and not on_hole(p.GetPosition(), holes):
                 off.append(f"{fp.GetReference()} の {p.GetNumber()} 番 {key(p.GetPosition())}")
     for t in board.GetTracks():
-        if t.GetClass() == "PCB_VIA" and key(t.GetPosition()) not in holes:
+        if t.GetClass() == "PCB_VIA" and not on_hole(t.GetPosition(), holes):
             off.append(f"ビア（{t.GetNetname()}）{key(t.GetPosition())}")
 
     if off:

@@ -104,7 +104,8 @@ def arc(s, m, e, layer, w):
 
 def text(s, x, y, layer, size=0.7, mirror=False, rot=0):
     j = " (justify mirror)" if mirror else ""
-    return (f'(fp_text user "{s}" (at {x} {y} {rot}) (layer "{layer}") '
+    u = " (unlocked yes)" if rot else ""  # 付けないと、KiCad が読める向きに直してしまう
+    return (f'(fp_text user "{s}" (at {x} {y} {rot}){u} (layer "{layer}") '
             f'(effects (font (size {size} {size}) (thickness {round(size * 0.15, 3)})){j}))')
 
 
@@ -200,8 +201,8 @@ def build():
         items.append(line(x, round(VH396_SLOT_Y - 0.55, 3), x, round(VH396_SLOT_Y + 0.55, 3), "User.1", 1.2))
         items.append(text(str(i), round(x - 1.15, 3), round(VH396_HOLE_Y - 1.1, 3), "F.SilkS", 0.8))
 
-    # 白い面の目印
-    items.append(text("PROTO-13.2", -10.8, -7.6, "B.SilkS", 1.5, mirror=True))
+    # 白い面の目印。M-Bus を上にすると、上下が逆さまになる
+    items.append(text("PROTO-13.2", -10.8, -7.6, "B.SilkS", 1.5, mirror=True, rot=180))
 
     # 白い面には印字がないので、裏の図のために、脇のパッドの中に黒い面の印字名を User.2 に描く（裏から読める向き）
     for n, s in SILK.items():

@@ -835,7 +835,7 @@
 	(fp_line (start -15.84 15.24) (end -15.84 17.05) (stroke (width 0.6) (type solid)) (layer "User.1"))
 	(fp_line (start -15.84 16.5) (end -15.84 17.6) (stroke (width 1.2) (type solid)) (layer "User.1"))
 	(fp_text user "9" (at -16.99 14.14 0) (layer "F.SilkS") (effects (font (size 0.8 0.8) (thickness 0.12))))
-	(fp_text user "PROTO-13.2" (at -10.8 -7.6 0) (layer "B.SilkS") (effects (font (size 1.5 1.5) (thickness 0.225)) (justify mirror)))
+	(fp_text user "PROTO-13.2" (at -10.8 -7.6 180) (unlocked yes) (layer "B.SilkS") (effects (font (size 1.5 1.5) (thickness 0.225)) (justify mirror)))
 	(fp_text user "GND" (at 17.78 -12.7 0) (layer "User.2") (effects (font (size 0.5 0.5) (thickness 0.075)) (justify mirror)))
 	(fp_text user "G35" (at 17.78 -10.16 0) (layer "User.2") (effects (font (size 0.5 0.5) (thickness 0.075)) (justify mirror)))
 	(fp_text user "GND" (at 15.24 -12.7 0) (layer "User.2") (effects (font (size 0.5 0.5) (thickness 0.075)) (justify mirror)))

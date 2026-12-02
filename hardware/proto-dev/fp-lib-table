@@ -1,4 +1,6 @@
 (fp_lib_table
 	(version 7)
 	(lib (name "m5stack") (type "KiCad") (uri "${KIPRJMOD}/../lib/m5stack.pretty") (options "") (descr "M5Stack の基板とモジュール（このリポジトリで作ったもの）"))
+	(lib (name "connectors") (type "KiCad") (uri "${KIPRJMOD}/../lib/connectors.pretty") (options "") (descr "番号の並びを変えたコネクタ（このリポジトリで作ったもの）"))
+	(lib (name "capacitors") (type "KiCad") (uri "${KIPRJMOD}/../lib/capacitors.pretty") (options "") (descr "実物の寸法に合わせたコンデンサ（このリポジトリで作ったもの）"))
 )

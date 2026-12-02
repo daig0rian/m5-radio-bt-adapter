@@ -1,13 +1,13 @@
-// WM8731（MIKROE-506）を Core2 で動かす試験（Issue #2）。
+// LINE IN の音をヘッドホンで聞く試験（Issue #3）。WM8731（MIKROE-506）を Core2 で動かす。
 //
 // 1. 内部の I2C を走査し、WM8731（0x1A）とほかの機器が見えるかを確かめる
 // 2. WM8731 をマスタ・48kHz で動かし、BCLK と LRCK の周波数を PCNT で測る
 // 3. Core2 の I2S をスレーブ・全二重で動かし、1 秒に受けた左右の組の数を数える（48000 なら合っている）
-// 4. 受けた音（マイク入力）を DAC に返す（折り返し）か、1kHz のテスト音を出す。
-//    折り返しは、骨伝導で聞こえる自分の声と聞き分けられるよう 0.5 秒遅らせ、+20dB 上げる
-//    （MIKROE-506 のマイク入力は、回路図では 1nF で結合していて、声の帯域が大きく削られる）
+// 4. LINE IN の音を、WM8731 の中だけ（バイパス）か、Core2 を通して（ADC → I2S → Core2 → I2S → DAC）
+//    ヘッドホンに出す。1kHz のテスト音も出せる。
+//    Core2 を通すときはバイパスを切るので、聞こえる音は Core2 を通った音だけになる
 //
-// 操作：A 折り返しの入・切、B テスト音の入・切、C マイクの増幅（+20dB）の入・切。
+// 操作：A バイパス、B Core2 経由、C テスト音。同じボタンをもう一度押すと無音。
 // 状態は画面と、1 秒ごとのシリアルの「@status」の行に出す。
 
 #include <M5Unified.h>
@@ -22,7 +22,6 @@
 
 #include "clock_probe.h"
 #include "codec_link.h"
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -33,15 +32,13 @@ namespace {
 
 const char* TAG = "main";
 
-enum class Output : int { Silent, Loopback, Tone };
+enum class Output : int { Silent, Bypass, Core2, Tone };
 
 constexpr std::size_t kBlockFrames = 240;           // 5ms
 constexpr std::size_t kPeakWindowFrames = 4800;     // 入力の大きさは 100ms ごとに測る
 constexpr int kToneHz = 1000;
 constexpr int kTonePeriod = codec_link::kSampleRate / kToneHz;  // 48 サンプル
 constexpr double kToneAmplitude = 0.1;              // -20dBFS
-constexpr std::size_t kDelayFrames = codec_link::kSampleRate / 2;  // 折り返しの遅れ：0.5 秒
-constexpr std::int64_t kLoopbackGain = 10;          // 折り返しの増幅：+20dB
 constexpr int kAudioTaskPriority = 10;
 constexpr int kAudioCore = 1;
 
@@ -75,12 +72,6 @@ void audio_task(void*) {
         tone[i] = static_cast<std::int32_t>(std::lround(kToneAmplitude * 2147483647.0 * std::sin(2 * M_PI * i / kTonePeriod)));
     }
     int tone_phase = 0;
-    // 遅らせるための輪の形の置き場（左右の組で 0.5 秒、192KB）。PSRAM に置く
-    constexpr std::size_t kDelaySamples = kDelayFrames * 2;
-    auto* delay = static_cast<std::int32_t*>(heap_caps_calloc(kDelaySamples, sizeof(std::int32_t), MALLOC_CAP_SPIRAM));
-    if (!delay) ESP_LOGE(TAG, "遅らせるための置き場を取れなかった（折り返しは遅らせない）");
-    std::size_t delay_pos = 0;
-    Output last = Output::Silent;
     std::int64_t peak_l = 0, peak_r = 0;
     std::size_t peak_frames = 0;
     std::uint32_t frames = 0;
@@ -104,25 +95,9 @@ void audio_task(void*) {
             peak_frames = 0;
         }
 
-        const Output out = static_cast<Output>(g.output.load());
-        if (out == Output::Loopback && last != Output::Loopback && delay) {
-            std::fill(delay, delay + kDelaySamples, 0);  // 前に折り返したときの音を残さない
-        }
-        last = out;
-        switch (out) {
-            case Output::Loopback:
-                for (std::size_t i = 0; i < 2 * n; ++i) {
-                    const std::int64_t v = std::clamp<std::int64_t>(static_cast<std::int64_t>(buf[i]) * kLoopbackGain,
-                                                                    INT32_MIN, INT32_MAX);
-                    if (delay) {
-                        buf[i] = delay[delay_pos];
-                        delay[delay_pos] = static_cast<std::int32_t>(v);
-                        delay_pos = (delay_pos + 1) % kDelaySamples;
-                    } else {
-                        buf[i] = static_cast<std::int32_t>(v);
-                    }
-                }
-                break;
+        switch (static_cast<Output>(g.output.load())) {
+            case Output::Core2:
+                break;  // 受けた音をそのまま返す
             case Output::Tone:
                 for (std::size_t i = 0; i < n; ++i) {
                     buf[2 * i] = buf[2 * i + 1] = tone[tone_phase];
@@ -130,6 +105,7 @@ void audio_task(void*) {
                 }
                 break;
             case Output::Silent:
+            case Output::Bypass:  // 出力は WM8731 のバイパスから出る。Core2 からは無音を送る
                 std::fill(buf, buf + 2 * n, 0);
                 break;
         }
@@ -164,7 +140,8 @@ void scan_i2c() {
 
 const char* output_name(Output o) {
     switch (o) {
-        case Output::Loopback: return "折り返し（0.5秒後・+20dB）";
+        case Output::Bypass: return "バイパス";
+        case Output::Core2: return "Core2 経由";
         case Output::Tone: return "テスト音（1kHz）";
         default: return "無音";
     }
@@ -172,7 +149,8 @@ const char* output_name(Output o) {
 
 const char* output_tag(Output o) {
     switch (o) {
-        case Output::Loopback: return "loop";
+        case Output::Bypass: return "bypass";
+        case Output::Core2: return "core2";
         case Output::Tone: return "tone";
         default: return "off";
     }
@@ -203,7 +181,7 @@ void draw(M5Canvas& c) {
         c.drawString(s.c_str(), 6, y);
         y += dy;
     };
-    line("WM8731 の試験", TFT_CYAN);
+    line("LINE IN の試験", TFT_CYAN);
     line(std::string("WM8731（0x1A）：") + (g_wm8731_found ? "あり" : "なし"), g_wm8731_found ? TFT_GREEN : TFT_RED);
     line(std::string("ほかの機器：") + (g_i2c_others.empty() ? "なし" : g_i2c_others.substr(1)));
     line("BCLK " + fmt_hz(g_bclk_hz) + "　LRCK " + fmt_hz(g_lrck_hz));
@@ -214,28 +192,31 @@ void draw(M5Canvas& c) {
     }
     line("入力　左 " + fmt_db(g.peak_l_centi_db.load()) + "　右 " + fmt_db(g.peak_r_centi_db.load()));
     line(std::string("出力：") + output_name(static_cast<Output>(g.output.load())));
-    line(std::string("マイクの増幅：") + (wm8731::mic_boost() ? "+20dB" : "0dB"));
 
     // 下の 3 つのボタン（画面の外の A・B・C）の役目
     c.setTextColor(TFT_YELLOW, TFT_BLACK);
     c.setTextDatum(textdatum_t::bottom_center);
-    c.drawString("折り返し", 53, 238);
-    c.drawString("テスト音", 160, 238);
-    c.drawString("増幅", 267, 238);
+    c.drawString("バイパス", 53, 238);
+    c.drawString("Core2経由", 160, 238);
+    c.drawString("テスト音", 267, 238);
     c.setTextDatum(textdatum_t::top_left);
 }
 
 void print_status() {
-    std::printf("@status wm8731=%d bclk=%ld lrck=%ld fps=%ld in_l=%.1f in_r=%.1f out=%s boost=%d timeouts=%lu\n",
+    std::printf("@status wm8731=%d bclk=%ld lrck=%ld fps=%ld in_l=%.1f in_r=%.1f out=%s timeouts=%lu\n",
                 g_wm8731_found ? 1 : 0, static_cast<long>(g_bclk_hz), static_cast<long>(g_lrck_hz),
                 static_cast<long>(g.frames_per_sec.load()), g.peak_l_centi_db.load() / 100.0,
                 g.peak_r_centi_db.load() / 100.0, output_tag(static_cast<Output>(g.output.load())),
-                wm8731::mic_boost() ? 1 : 0, static_cast<unsigned long>(g.read_timeouts.load()));
+                static_cast<unsigned long>(g.read_timeouts.load()));
 }
 
 void toggle_output(Output o) {
     const Output now = static_cast<Output>(g.output.load());
     const Output next = (now == o) ? Output::Silent : o;
+    if (!wm8731::set_route(next == Output::Bypass ? wm8731::Route::Bypass : wm8731::Route::Dac)) {
+        ESP_LOGE(TAG, "音の道を切り替えられなかった");
+        return;
+    }
     g.output.store(static_cast<int>(next));
     ESP_LOGI(TAG, "出力：%s", output_name(next));
 }
@@ -277,12 +258,9 @@ extern "C" void app_main() {
     std::int64_t t_draw = 0, t_status = 0;
     for (;;) {
         M5.update();
-        if (M5.BtnA.wasPressed()) toggle_output(Output::Loopback);
-        if (M5.BtnB.wasPressed()) toggle_output(Output::Tone);
-        if (M5.BtnC.wasPressed() && g_wm8731_started) {
-            wm8731::set_mic_boost(!wm8731::mic_boost());
-            ESP_LOGI(TAG, "マイクの増幅：%s", wm8731::mic_boost() ? "+20dB" : "0dB");
-        }
+        if (M5.BtnA.wasPressed()) toggle_output(Output::Bypass);
+        if (M5.BtnB.wasPressed()) toggle_output(Output::Core2);
+        if (M5.BtnC.wasPressed()) toggle_output(Output::Tone);
         const std::int64_t now = esp_timer_get_time();
         if (now - t_draw >= 200000) {
             draw(canvas);

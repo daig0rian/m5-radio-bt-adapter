@@ -1,7 +1,7 @@
 """番号の並びを逆にした L 型ピンソケット（メス、1 列、2.54mm ピッチ）を、KiCad の部品として生成する。
 
 KiCad の標準の L 型ピンソケットは、口を手前に向けて部品面から見ると、左端が 1 番になる。
-右端を 1 番にしたいところ（開発用の Proto の J2）で、こちらを使う。形と寸法は同じで、番号だけがちがう。
+右端を 1 番にしたいところ（開発用の Proto の J2・J3）で、こちらを使う。形と寸法は同じで、番号だけがちがう。
 
 このスクリプトが元のデータで、connectors.pretty/ の中は生成物。直すときはスクリプトを直して、もう一度実行する。
 
@@ -66,7 +66,7 @@ def build(n):
 
 if __name__ == "__main__":
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for pins in (7,):
+    for pins in (3, 7):
         fp_name, text = build(pins)
         (OUT_DIR / f"{fp_name}.kicad_mod").write_text(text, encoding="utf-8", newline="\n")
         print(f"connectors.pretty/{fp_name}.kicad_mod")

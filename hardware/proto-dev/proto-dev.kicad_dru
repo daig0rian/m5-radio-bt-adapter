@@ -1,6 +1,6 @@
 (version 1)
 
-# 穴あき基板（参照番号 BRD1）の小さい穴（径 1.5mm 未満）は、
+# 穴あき基板（参照番号 BRD1）の小さい穴（径 1.5mm 未満。VH3.96 の長穴も含む）は、
 # 部品の足が差さり、被覆線が上を通るので、穴との重なりと隙間を指摘しない。
 # 足が穴からずれていないかは hardware/tools/check_grid.py で確かめる。
 # 被覆線は図では 0.5mm で描くが、実物は 0.95mm。
@@ -13,15 +13,17 @@
 	(severity ignore)
 	(condition "A.memberOfFootprint('BRD1') && A.Pad_Type == 'NPTH, mechanical' && A.Hole_Size_X < 1.5mm")
 	(constraint hole_clearance (min 0mm))
-	(constraint hole_to_hole (min 0mm)))
+	(constraint hole_to_hole (min 0mm))
+	(constraint edge_clearance (min 0mm)))
 
 # LINE IN の入力回路は、手ではんだ付けするので、左右それぞれの 2 組を 1 列の間隔で隣り合わせる。
 # 1µF の C102・C202 は、同じ列のすぐ下の R101・R201、斜め下の R102・R202 とも近い。
 # 保護のダイオードは、1 列に上下に隣り合わせる。いちばん下の D202 は、R201 の本体の脇に立てる。
 # 送信の音の C301 は、R301・R303 の足と D201・D202 のすぐ脇に、R301〜R303 は J3 のすぐ内側に置く。
+# PTT の K401（4 ピンの IC ソケット）・R401〜R403 は、互いと、D101・D201・R302 のすぐ脇に置く。
 # 部品の外形は重ならない（220pF の C101・C201 は、隣の 1µF と当たらないよう真ん中の列へ傾けた形で描いている）。
 # 重なるのは、機械で載せるときの余白（片側 0.25mm）だけ。ほかの部品どうしの重なりは、これまでどおり指摘する。
 (rule "adjacent_by_hand"
 	(severity ignore)
-	(condition "(A.Reference == 'R101' && B.Reference == 'R102') || (A.Reference == 'C101' && B.Reference == 'C102') || (A.Reference == 'R201' && B.Reference == 'R202') || (A.Reference == 'C201' && B.Reference == 'C202') || (A.Reference == 'R101' && B.Reference == 'C102') || (A.Reference == 'R201' && B.Reference == 'C202') || (A.Reference == 'R102' && B.Reference == 'C102') || (A.Reference == 'R202' && B.Reference == 'C202') || (A.Reference == 'D101' && B.Reference == 'D102') || (A.Reference == 'D101' && B.Reference == 'D201') || (A.Reference == 'D201' && B.Reference == 'D202') || (A.Reference == 'D202' && B.Reference == 'R201') || (A.Reference == 'C301' && (B.Reference == 'R301' || B.Reference == 'R303' || B.Reference == 'D201' || B.Reference == 'D202')) || (A.Reference == 'J3' && (B.Reference == 'R301' || B.Reference == 'R302' || B.Reference == 'R303'))")
+	(condition "(A.Reference == 'R101' && B.Reference == 'R102') || (A.Reference == 'C101' && B.Reference == 'C102') || (A.Reference == 'R201' && B.Reference == 'R202') || (A.Reference == 'C201' && B.Reference == 'C202') || (A.Reference == 'R101' && B.Reference == 'C102') || (A.Reference == 'R201' && B.Reference == 'C202') || (A.Reference == 'R102' && B.Reference == 'C102') || (A.Reference == 'R202' && B.Reference == 'C202') || (A.Reference == 'D101' && B.Reference == 'D102') || (A.Reference == 'D101' && B.Reference == 'D201') || (A.Reference == 'D201' && B.Reference == 'D202') || (A.Reference == 'D202' && B.Reference == 'R201') || (A.Reference == 'C301' && (B.Reference == 'R301' || B.Reference == 'R303' || B.Reference == 'D201' || B.Reference == 'D202')) || (A.Reference == 'J3' && (B.Reference == 'R301' || B.Reference == 'R302' || B.Reference == 'R303')) || (A.Reference == 'K401' && (B.Reference == 'R401' || B.Reference == 'R402' || B.Reference == 'R403')) || (A.Reference == 'R401' && (B.Reference == 'D101' || B.Reference == 'D201')) || (A.Reference == 'R402' && (B.Reference == 'R302' || B.Reference == 'R403'))")
 	(constraint courtyard_clearance (min 0mm)))

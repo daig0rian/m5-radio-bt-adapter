@@ -136,6 +136,11 @@ void scan_i2c() {
         }
     }
     ESP_LOGI(TAG, "I2C で見えた機器:%s", all.empty() ? " なし" : all.c_str());
+    // WM8731 は応答を取りこぼすことがあるので、走査で見えなければ、もう一度確かめる
+    if (!g_wm8731_found && wm8731::present()) {
+        g_wm8731_found = true;
+        ESP_LOGI(TAG, "WM8731 は、走査のあとで見えた");
+    }
 }
 
 const char* output_name(Output o) {
@@ -182,7 +187,8 @@ void draw(M5Canvas& c) {
         y += dy;
     };
     line("LINE IN の試験", TFT_CYAN);
-    line(std::string("WM8731（0x1A）：") + (g_wm8731_found ? "あり" : "なし"), g_wm8731_found ? TFT_GREEN : TFT_RED);
+    line(std::string("WM8731（0x1A）：") + (g_wm8731_started ? "動いている" : g_wm8731_found ? "動かせなかった" : "なし"),
+         g_wm8731_started ? TFT_GREEN : TFT_RED);
     line(std::string("ほかの機器：") + (g_i2c_others.empty() ? "なし" : g_i2c_others.substr(1)));
     line("BCLK " + fmt_hz(g_bclk_hz) + "　LRCK " + fmt_hz(g_lrck_hz));
     if (g_i2s_started) {
@@ -203,11 +209,11 @@ void draw(M5Canvas& c) {
 }
 
 void print_status() {
-    std::printf("@status wm8731=%d bclk=%ld lrck=%ld fps=%ld in_l=%.1f in_r=%.1f out=%s timeouts=%lu\n",
-                g_wm8731_found ? 1 : 0, static_cast<long>(g_bclk_hz), static_cast<long>(g_lrck_hz),
+    std::printf("@status wm8731=%d bclk=%ld lrck=%ld fps=%ld in_l=%.1f in_r=%.1f out=%s timeouts=%lu i2c_retries=%lu\n",
+                g_wm8731_started ? 1 : 0, static_cast<long>(g_bclk_hz), static_cast<long>(g_lrck_hz),
                 static_cast<long>(g.frames_per_sec.load()), g.peak_l_centi_db.load() / 100.0,
                 g.peak_r_centi_db.load() / 100.0, output_tag(static_cast<Output>(g.output.load())),
-                static_cast<unsigned long>(g.read_timeouts.load()));
+                static_cast<unsigned long>(g.read_timeouts.load()), static_cast<unsigned long>(wm8731::retries()));
 }
 
 void toggle_output(Output o) {

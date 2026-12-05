@@ -12,8 +12,11 @@ namespace wm8731 {
 
 constexpr std::uint8_t kAddress = 0x1A;  // CSB が GND のとき
 
-// I2C で応答があるか
+// I2C で応答があるか（応答を取りこぼすことがあるので、何回か試す）
 bool present();
+
+// 書き込みをやり直した回数（起動してからの合計）
+std::uint32_t retries();
 
 // ヘッドホン出力へ回す音。どちらのときも、LINE IN は ADC に入る
 enum class Route {

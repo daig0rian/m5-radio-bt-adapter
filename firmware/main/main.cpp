@@ -1,11 +1,13 @@
-// LINE IN の音をヘッドホンで聞く試験（Issue #3）。WM8731（MIKROE-506）を Core2 で動かす。
+// LINE IN の音をヘッドホンで聞く試験（Issue #3）。コーデックの共通の層（codec.h、#4）を通して、
+// WM8731（MIKROE-506）を Core2 で動かす。
 //
 // 1. 内部の I2C を走査し、WM8731（0x1A）とほかの機器が見えるかを確かめる
-// 2. WM8731 をマスタ・48kHz で動かし、BCLK と LRCK の周波数を PCNT で測る
-// 3. Core2 の I2S をスレーブ・全二重で動かし、1 秒に受けた左右の組の数を数える（48000 なら合っている）
+// 2. コーデックを動かす（WM8731 がマスタ・48kHz。I2S を動かす前に BCLK と LRCK の周波数を PCNT で測る）
+// 3. 1 秒に受けた左右の組の数を数える（48000 なら合っている）
 // 4. LINE IN の音を、WM8731 の中だけ（バイパス）か、Core2 を通して（ADC → I2S → Core2 → I2S → DAC）
 //    ヘッドホンに出す。1kHz のテスト音も出せる。
 //    Core2 を通すときはバイパスを切るので、聞こえる音は Core2 を通った音だけになる
+// 5. 内蔵スピーカー（I2S1）を、コーデック（I2S0）と同時に鳴らせるかを確かめる。ボタンを押すと短く鳴る
 //
 // 操作：A バイパス、B Core2 経由、C テスト音。同じボタンをもう一度押すと無音。
 // 状態は画面と、1 秒ごとのシリアルの「@status」の行に出す。
@@ -20,13 +22,12 @@
 #include <cstdlib>
 #include <string>
 
-#include "clock_probe.h"
-#include "codec_link.h"
+#include "codec.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "wm8731.h"
+#include "wm8731.h"  // バイパスは WM8731 だけの試験用の機能なので、共通の層を通さない
 
 namespace {
 
@@ -37,10 +38,12 @@ enum class Output : int { Silent, Bypass, Core2, Tone };
 constexpr std::size_t kBlockFrames = 240;           // 5ms
 constexpr std::size_t kPeakWindowFrames = 4800;     // 入力の大きさは 100ms ごとに測る
 constexpr int kToneHz = 1000;
-constexpr int kTonePeriod = codec_link::kSampleRate / kToneHz;  // 48 サンプル
+constexpr int kTonePeriod = codec::kSampleRate / kToneHz;  // 48 サンプル
 constexpr double kToneAmplitude = 0.1;              // -20dBFS
 constexpr int kAudioTaskPriority = 10;
 constexpr int kAudioCore = 1;
+constexpr float kBeepHz = 2000.0f;                  // ボタンを押したときの内蔵スピーカーの音
+constexpr std::uint32_t kBeepMs = 50;
 
 struct Status {
     std::atomic<int> output{static_cast<int>(Output::Silent)};
@@ -52,12 +55,8 @@ struct Status {
 Status g;
 
 // 起動時に一度だけ調べる結果
-std::string g_i2c_others;  // WM8731 以外に見えた機器
-bool g_wm8731_found = false;
-bool g_wm8731_started = false;
-bool g_i2s_started = false;
-std::int32_t g_bclk_hz = -1;
-std::int32_t g_lrck_hz = -1;
+std::string g_i2c_found;  // I2C で見えた機器
+bool g_codec_started = false;
 
 std::int32_t to_centi_db(std::int64_t peak) {
     if (peak <= 0) return -12000;
@@ -78,7 +77,7 @@ void audio_task(void*) {
     std::int64_t t_last = esp_timer_get_time();
 
     for (;;) {
-        const std::size_t n = codec_link::read(buf, kBlockFrames, 100);
+        const std::size_t n = codec::read(buf, kBlockFrames, 100);
         if (n == 0) {
             g.read_timeouts.fetch_add(1);
         }
@@ -109,7 +108,7 @@ void audio_task(void*) {
                 std::fill(buf, buf + 2 * n, 0);
                 break;
         }
-        if (n > 0) codec_link::write(buf, n, 100);
+        if (n > 0) codec::write(buf, n, 100);
 
         const std::int64_t now = esp_timer_get_time();
         if (now - t_last >= 1000000) {
@@ -123,24 +122,13 @@ void audio_task(void*) {
 void scan_i2c() {
     bool found[0x78] = {};
     M5.In_I2C.scanID(found);
-    std::string all;
     for (int a = 8; a < 0x78; ++a) {
         if (!found[a]) continue;
         char s[8];
         std::snprintf(s, sizeof(s), " 0x%02X", a);
-        all += s;
-        if (a == wm8731::kAddress) {
-            g_wm8731_found = true;
-        } else {
-            g_i2c_others += s;
-        }
+        g_i2c_found += s;
     }
-    ESP_LOGI(TAG, "I2C で見えた機器:%s", all.empty() ? " なし" : all.c_str());
-    // WM8731 は応答を取りこぼすことがあるので、走査で見えなければ、もう一度確かめる
-    if (!g_wm8731_found && wm8731::present()) {
-        g_wm8731_found = true;
-        ESP_LOGI(TAG, "WM8731 は、走査のあとで見えた");
-    }
+    ESP_LOGI(TAG, "I2C で見えた機器:%s", g_i2c_found.empty() ? " なし" : g_i2c_found.c_str());
 }
 
 const char* output_name(Output o) {
@@ -186,16 +174,13 @@ void draw(M5Canvas& c) {
         c.drawString(s.c_str(), 6, y);
         y += dy;
     };
+    const codec::Diag d = codec::diag();
     line("LINE IN の試験", TFT_CYAN);
-    line(std::string("WM8731（0x1A）：") + (g_wm8731_started ? "動いている" : g_wm8731_found ? "動かせなかった" : "なし"),
-         g_wm8731_started ? TFT_GREEN : TFT_RED);
-    line(std::string("ほかの機器：") + (g_i2c_others.empty() ? "なし" : g_i2c_others.substr(1)));
-    line("BCLK " + fmt_hz(g_bclk_hz) + "　LRCK " + fmt_hz(g_lrck_hz));
-    if (g_i2s_started) {
-        line("受けた数：" + std::to_string(g.frames_per_sec.load()) + " 組/秒");
-    } else {
-        line("I2S を動かせなかった", TFT_RED);
-    }
+    line(std::string(codec::name()) + "：" + (g_codec_started ? "動いている" : "動かせなかった"),
+         g_codec_started ? TFT_GREEN : TFT_RED);
+    line(std::string("I2C：") + (g_i2c_found.empty() ? "なし" : g_i2c_found.substr(1)));
+    line("BCLK " + fmt_hz(d.bclk_hz) + "　LRCK " + fmt_hz(d.lrck_hz));
+    if (g_codec_started) line("受けた数：" + std::to_string(g.frames_per_sec.load()) + " 組/秒");
     line("入力　左 " + fmt_db(g.peak_l_centi_db.load()) + "　右 " + fmt_db(g.peak_r_centi_db.load()));
     line(std::string("出力：") + output_name(static_cast<Output>(g.output.load())));
 
@@ -209,14 +194,16 @@ void draw(M5Canvas& c) {
 }
 
 void print_status() {
-    std::printf("@status wm8731=%d bclk=%ld lrck=%ld fps=%ld in_l=%.1f in_r=%.1f out=%s timeouts=%lu i2c_retries=%lu\n",
-                g_wm8731_started ? 1 : 0, static_cast<long>(g_bclk_hz), static_cast<long>(g_lrck_hz),
+    const codec::Diag d = codec::diag();
+    std::printf("@status codec=%d bclk=%ld lrck=%ld fps=%ld in_l=%.1f in_r=%.1f out=%s timeouts=%lu i2c_retries=%lu\n",
+                g_codec_started ? 1 : 0, static_cast<long>(d.bclk_hz), static_cast<long>(d.lrck_hz),
                 static_cast<long>(g.frames_per_sec.load()), g.peak_l_centi_db.load() / 100.0,
                 g.peak_r_centi_db.load() / 100.0, output_tag(static_cast<Output>(g.output.load())),
-                static_cast<unsigned long>(g.read_timeouts.load()), static_cast<unsigned long>(wm8731::retries()));
+                static_cast<unsigned long>(g.read_timeouts.load()), static_cast<unsigned long>(d.i2c_retries));
 }
 
 void toggle_output(Output o) {
+    M5.Speaker.tone(kBeepHz, kBeepMs);
     const Output now = static_cast<Output>(g.output.load());
     const Output next = (now == o) ? Output::Silent : o;
     if (!wm8731::set_route(next == Output::Bypass ? wm8731::Route::Bypass : wm8731::Route::Dac)) {
@@ -231,30 +218,20 @@ void toggle_output(Output o) {
 
 extern "C" void app_main() {
     auto cfg = M5.config();
-    cfg.internal_mic = false;
-    cfg.internal_spk = false;  // コーデックと同じ I2S1 を使うので、切っておく
+    cfg.internal_mic = false;  // 内蔵マイクは I2S0 を使い、コーデックとぶつかる
+    cfg.internal_spk = true;   // 内蔵スピーカーは I2S1
     cfg.internal_imu = false;
     M5.begin(cfg);
+    M5.Speaker.begin();
     M5.Display.setFont(&fonts::efontJA_16);
 
     scan_i2c();
-    if (g_wm8731_found) {
-        g_wm8731_started = wm8731::start();
-        ESP_LOGI(TAG, "WM8731 を%s", g_wm8731_started ? "動かし始めた" : "動かせなかった");
-    } else {
-        ESP_LOGE(TAG, "WM8731 が I2C で見えない");
-    }
-
-    // I2S に端子を渡す前に、WM8731 から来ているクロックを測る
-    vTaskDelay(pdMS_TO_TICKS(100));
-    g_bclk_hz = clock_probe::measure_hz(GPIO_NUM_19, 100);
-    g_lrck_hz = clock_probe::measure_hz(GPIO_NUM_27, 100);
-    ESP_LOGI(TAG, "BCLK %ld Hz、LRCK %ld Hz", static_cast<long>(g_bclk_hz), static_cast<long>(g_lrck_hz));
-
-    g_i2s_started = codec_link::start();
-    if (g_i2s_started) {
+    g_codec_started = codec::start();
+    ESP_LOGI(TAG, "%s を%s", codec::name(), g_codec_started ? "動かし始めた" : "動かせなかった");
+    if (g_codec_started) {
         xTaskCreatePinnedToCore(audio_task, "audio", 4096, nullptr, kAudioTaskPriority, nullptr, kAudioCore);
     }
+    M5.Speaker.tone(kBeepHz, kBeepMs);
 
     M5Canvas canvas(&M5.Display);
     canvas.setColorDepth(16);

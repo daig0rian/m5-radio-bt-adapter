@@ -29,30 +29,28 @@ enum Reg : std::uint8_t {
     kReset = 0x0F,
 };
 
+// R0・R2：左右を同時に書く（LRINBOTH・LRHPBOTH）。R0 の LINMUTE（bit 7）は 0 にして、消音を解く
+constexpr std::uint16_t kBoth = 1 << 8;
+
 // R4 アナログの経路
 constexpr std::uint16_t kMuteMic = 1 << 1;    // マイクは使わない
 constexpr std::uint16_t kBypass = 1 << 3;     // LINE IN を出力へ
 constexpr std::uint16_t kDacSel = 1 << 4;     // DAC を出力へ
 // INSEL（bit 2）は 0 のままで、LINE IN が ADC に入る。SIDETONE（bit 5）・MICBOOST（bit 0）も 0
 
-// R0 LINE IN の音量：0x17 が 0dB、1.5dB きざみで -34.5〜+12dB。左右を同時に書く（LRINBOTH）。消音は解く。
-// この音量は、ADC へ行く音とバイパスの音の両方に効く（データシートの機能ブロック図）。
-// Proto の入力回路（33kΩ と 5.6kΩ）で約 19dB 下がる。無線機の MIC ジャックの出力（大きいときで約 ±4.2V）が
-// ADC で頭打ちにならないよう、+9dB にする（+12dB では、J2 で約 ±3.3V から頭打ちになった。#3）
-constexpr std::uint16_t kLineInBoth = 1 << 8;
-constexpr std::uint16_t kLineIn0dB = 0x17;
-constexpr int kLineInSteps = 6;               // +9dB
+// R5 デジタルの経路：DACMU（bit 3）で DAC を消音する。ADCHPD（bit 0）は 0 のままで、ADC の高域通過フィルタ
+// （直流を切る）を使う
+constexpr std::uint16_t kDacMute = 1 << 3;
 
 // R6 電源を切る部分（1 で切る）
+constexpr std::uint16_t kLineInPd = 1 << 0;
 constexpr std::uint16_t kMicPd = 1 << 1;      // マイクは使わない
+constexpr std::uint16_t kAdcPd = 1 << 2;
+constexpr std::uint16_t kDacPd = 1 << 3;
 constexpr std::uint16_t kOutPd = 1 << 4;
+constexpr std::uint16_t kOscPd = 1 << 5;
 constexpr std::uint16_t kClkOutPd = 1 << 6;   // CLKOUT は使わない
-// LINEINPD・ADCPD・DACPD・OSCPD（水晶の発振）・POWEROFF は 0 にする
-
-// R2 ヘッドホンの音量：0x79 が 0dB、1dB きざみ。左右を同時に書く（LRHPBOTH）
-constexpr std::uint16_t kHeadphoneBoth = 1 << 8;
-constexpr std::uint16_t kHeadphone0dB = 0x79;
-constexpr int kHeadphoneDb = -6;
+constexpr std::uint16_t kPowerOff = 1 << 7;
 
 // R7 音声の形式：I2S（10）・32 ビット（11）・マスタ（MS）
 constexpr std::uint16_t kInterfaceMasterI2s32 = (1 << 6) | (0b11 << 2) | 0b10;
@@ -76,6 +74,8 @@ bool write(std::uint8_t reg, std::uint16_t value) {
     return false;
 }
 
+int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
 }  // namespace
 
 bool present() {
@@ -87,15 +87,15 @@ bool present() {
 
 std::uint32_t retries() { return s_retries; }
 
-bool start() {
+bool start(int line_in, int headphone) {
     const bool ok =
         write(kReset, 0) &&
         // 出力以外の電源を入れる。出力は最後に入れる（ポップ音を避ける）
         write(kPowerDown, kMicPd | kOutPd | kClkOutPd) &&
-        write(kLeftLineIn, kLineInBoth | static_cast<std::uint16_t>(kLineIn0dB + kLineInSteps)) &&
-        write(kLeftHeadphone, kHeadphoneBoth | static_cast<std::uint16_t>(kHeadphone0dB + kHeadphoneDb)) &&
+        set_line_in(line_in) &&
+        set_headphone(headphone) &&
         write(kAnalogPath, analog_path(Route::Dac)) &&
-        write(kDigitalPath, 0) &&  // DAC の消音を解く。ADC の高域通過フィルタ（直流を切る）は使う
+        write(kDigitalPath, 0) &&
         write(kInterface, kInterfaceMasterI2s32) &&
         write(kSampling, kSampling48k) &&
         write(kActive, 1);
@@ -104,6 +104,24 @@ bool start() {
     return write(kPowerDown, kMicPd | kClkOutPd);
 }
 
+bool set_line_in(int value) {
+    return write(kLeftLineIn, kBoth | static_cast<std::uint16_t>(clamp(value, kLineInMin, kLineInMax)));
+}
+
+bool set_headphone(int value) {
+    return write(kLeftHeadphone, kBoth | static_cast<std::uint16_t>(clamp(value, kHeadphoneMin, kHeadphoneMax)));
+}
+
+bool set_dac_mute(bool mute) { return write(kDigitalPath, mute ? kDacMute : 0); }
+
 bool set_route(Route route) { return write(kAnalogPath, analog_path(route)); }
+
+bool power_off() {
+    // データシートの「POWER DOWN MODES」：出力を切る前に DAC を消音する
+    const bool ok = set_dac_mute(true) && write(kPowerDown, kMicPd | kOutPd | kClkOutPd);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    return write(kActive, 0) &&
+           write(kPowerDown, kPowerOff | kClkOutPd | kOscPd | kOutPd | kDacPd | kAdcPd | kMicPd | kLineInPd) && ok;
+}
 
 }  // namespace wm8731

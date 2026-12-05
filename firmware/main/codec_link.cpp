@@ -7,8 +7,6 @@ namespace codec_link {
 namespace {
 
 const char* TAG = "codec_link";
-constexpr gpio_num_t kBclk = GPIO_NUM_19;
-constexpr gpio_num_t kLrck = GPIO_NUM_27;
 constexpr gpio_num_t kToCodec = GPIO_NUM_26;
 constexpr gpio_num_t kFromCodec = GPIO_NUM_35;
 constexpr std::size_t kFrameBytes = 2 * sizeof(std::int32_t);
@@ -18,13 +16,16 @@ i2s_chan_handle_t s_rx = nullptr;
 
 }  // namespace
 
-bool start() {
-    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_SLAVE);
+bool start(Role role) {
+    if (s_tx) return true;
+    i2s_chan_config_t chan_cfg =
+        I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, role == Role::Master ? I2S_ROLE_MASTER : I2S_ROLE_SLAVE);
     chan_cfg.dma_desc_num = 4;
     chan_cfg.dma_frame_num = 240;  // 5ms
     chan_cfg.auto_clear = true;    // 送るものがないときは 0（無音）を送る
     if (i2s_new_channel(&chan_cfg, &s_tx, &s_rx) != ESP_OK) {
         ESP_LOGE(TAG, "I2S のチャンネルを用意できなかった");
+        s_tx = s_rx = nullptr;
         return false;
     }
 
@@ -32,25 +33,39 @@ bool start() {
     std_cfg.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(kSampleRate);
     std_cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO);
     std_cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
-    std_cfg.gpio_cfg.bclk = kBclk;
-    std_cfg.gpio_cfg.ws = kLrck;
+    std_cfg.gpio_cfg.bclk = kBclkPin;
+    std_cfg.gpio_cfg.ws = kLrckPin;
     std_cfg.gpio_cfg.dout = kToCodec;
     std_cfg.gpio_cfg.din = kFromCodec;
     if (i2s_channel_init_std_mode(s_tx, &std_cfg) != ESP_OK || i2s_channel_init_std_mode(s_rx, &std_cfg) != ESP_OK ||
         i2s_channel_enable(s_tx) != ESP_OK || i2s_channel_enable(s_rx) != ESP_OK) {
         ESP_LOGE(TAG, "I2S を動かせなかった");
+        stop();
         return false;
     }
     return true;
 }
 
+void stop() {
+    auto del = [](i2s_chan_handle_t& ch) {
+        if (!ch) return;
+        i2s_channel_disable(ch);  // 動かしていなければ失敗するが、消すのに差し支えない
+        i2s_del_channel(ch);
+        ch = nullptr;
+    };
+    del(s_tx);
+    del(s_rx);
+}
+
 std::size_t read(std::int32_t* frames, std::size_t n, int timeout_ms) {
+    if (!s_rx) return 0;
     std::size_t bytes = 0;
     i2s_channel_read(s_rx, frames, n * kFrameBytes, &bytes, timeout_ms);
     return bytes / kFrameBytes;
 }
 
 std::size_t write(const std::int32_t* frames, std::size_t n, int timeout_ms) {
+    if (!s_tx) return 0;
     std::size_t bytes = 0;
     i2s_channel_write(s_tx, frames, n * kFrameBytes, &bytes, timeout_ms);
     return bytes / kFrameBytes;

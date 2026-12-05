@@ -239,7 +239,7 @@ uint32_t outgoing_cb(uint8_t* buf, uint32_t len) {
     int32_t credit = s_tx_credit.load();
     if (credit < static_cast<int32_t>(len)) return 0;
     s_tx_credit.fetch_sub(len);
-    if (!fill_loopback(buf, len)) audio_path::take_for_intercom(buf, len / 2);
+    if (!fill_loopback(buf, len)) audio_path::take_for_hfp(buf, len / 2);
     return len;
 }
 

@@ -33,6 +33,9 @@ CONFIG_BT_HFP_AUDIO_DATA_PATH_HCI=y
 CONFIG_BTDM_CTRL_BR_EDR_SCO_DATA_PATH_HCI=y
 CONFIG_BT_HFP_WBS_ENABLE=y
 
+# A2DP のソース（#20）。ESP-IDF の中の SBC の符号化器を使う（44.1kHz に固定）
+CONFIG_BT_A2DP_ENABLE=y
+
 # IRAM が足りないので、割り込み処理から呼ばない標準ライブラリーの一部はフラッシュに置く
 # （PSRAM のキャッシュ対策で既定では IRAM に置かれる）
 CONFIG_SPIRAM_CACHE_LIBMATH_IN_IRAM=n

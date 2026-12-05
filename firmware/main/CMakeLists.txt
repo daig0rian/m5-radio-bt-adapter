@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "main.cpp"
+        "a2dp_src.cpp"
         "app_state.cpp"
         "audio_path.cpp"
         "bt_ag.cpp"

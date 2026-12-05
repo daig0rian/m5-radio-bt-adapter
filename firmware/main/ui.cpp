@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "M5Unified.h"
+#include "a2dp_src.h"
 #include "bt_ag.h"
 #include "bt_diag.h"
 #include "esp_system.h"
@@ -1003,6 +1004,7 @@ constexpr const char* kHelp[] = {
     "bt connect|disconnect   最後に接続した機器につなぐ・切る（メイン画面の左のボタン）",
     "audio on|off            音声接続（メニュー。以下も同じ）",
     "loopback on|off         ループバックモニター",
+    "a2dp on|off             A2DP でつないで流す・止めて切る（HFP の音声接続は audio off で閉じておく）",
     "gain <0-15>             マイク感度",
     "autoconnect on|off      起動時に再接続",
     "bright <0-2>            画面の明るさ（0 = 高）",
@@ -1046,19 +1048,30 @@ void print_status() {
     else strlcpy(drop, "-", sizeof(drop));
     Codec codec = g_state.codec.load();
     int role = bt_ag::link_role();
+    static constexpr const char* kA2dpNames[] = {"off", "idle", "connecting", "connected", "starting", "streaming"};
     printf("@status uptime_s=%lu screen=%s display=%s bt=%s role=%s reconnecting=%d peer=\"%s\" codec=%s "
            "audio_wanted=%d loopback=%d drop=%s battery=%d charging=%d usb=%d gain=%d autoconnect=%d "
-           "radio_codec=%d radio_in=%.1f codec_timeouts=%lu fill_ms=%u taken=%lu underruns=%lu drops=%lu dups=%lu overflows=%lu\n",
+           "radio_codec=%d radio_in_l=%.1f radio_in_r=%.1f a2dp_out_l=%.1f a2dp_out_r=%.1f codec_timeouts=%lu "
+           "overflows=%lu a2dp=%s\n",
            (unsigned long)(millis32() / 1000), kScreenNames[static_cast<int>(s_screen)], s_screen_on ? "on" : "off",
            kBtNames[static_cast<int>(g_state.bt_state.load())], role == 0 ? "central" : role == 1 ? "peripheral" : "-",
            bt_ag::reconnecting(), peer, codec == Codec::Msbc ? "msbc" : codec == Codec::Cvsd ? "cvsd" : "none",
            bt_ag::audio_wanted(), g_state.loopback.load(), drop, s_battery, s_charging, usb_power(),
            g_state.hf_mic_gain.load(), g_state.reconnect_on_boot.load(), g_state.codec_running.load(),
-           g_state.radio_in_peak_x10.load() / 10.0, (unsigned long)g_state.codec_timeouts.load(),
-           (unsigned)g_state.to_intercom_fill_ms.load(), (unsigned long)g_state.to_intercom_taken.load(),
-           (unsigned long)g_state.to_intercom_underruns.load(),
-           (unsigned long)g_state.to_intercom_drops.load(), (unsigned long)g_state.to_intercom_dups.load(),
-           (unsigned long)g_state.ring_overflows.load());
+           g_state.radio_in_l_x10.load() / 10.0, g_state.radio_in_r_x10.load() / 10.0,
+           g_state.a2dp_out_l_x10.load() / 10.0, g_state.a2dp_out_r_x10.load() / 10.0,
+           (unsigned long)g_state.codec_timeouts.load(),
+           (unsigned long)g_state.ring_overflows.load(), kA2dpNames[static_cast<int>(g_state.a2dp_state.load())]);
+    // インカムへ送る経路（HFP・A2DP）ごとの数
+    const struct {
+        const char* name;
+        const FeedStats& st;
+    } feeds[] = {{"hfp", g_state.hfp_feed}, {"a2dp", g_state.a2dp_feed}};
+    for (const auto& f : feeds) {
+        printf("@feed %s fill_ms=%u taken=%lu underruns=%lu drops=%lu dups=%lu\n", f.name, (unsigned)f.st.fill_ms.load(),
+               (unsigned long)f.st.taken.load(), (unsigned long)f.st.underruns.load(),
+               (unsigned long)f.st.drops.load(), (unsigned long)f.st.dups.load());
+    }
 }
 
 void print_devices() {
@@ -1172,6 +1185,13 @@ void run_command(char* line) {
         reply(cmd, set_audio(on));
     } else if (is("loopback") && parse_on_off(w[1], &on)) {
         reply(cmd, set_loopback(on));
+    } else if (is("a2dp") && parse_on_off(w[1], &on)) {
+        if (on) {
+            reply(cmd, a2dp_src::on());
+        } else {
+            a2dp_src::off();
+            reply_ok(cmd);
+        }
     } else if (is("gain") && parse_int(w[1], &v) && v >= 0 && v <= 15) {
         reply(cmd, set_mic_gain(v));
     } else if (is("autoconnect") && parse_on_off(w[1], &on)) {

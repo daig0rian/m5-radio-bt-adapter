@@ -16,6 +16,24 @@ enum class BtState : uint8_t {
 
 enum class Codec : uint8_t { None, Cvsd, Msbc };
 
+enum class A2dpState : uint8_t {
+    Off,         // A2DP を動かしていない
+    Idle,        // つながっていない
+    Connecting,  // つないでいる
+    Connected,   // つながっている（音は流していない）
+    Starting,    // 流し始めるところ
+    Streaming,   // 流している
+};
+
+// コーデックの音を、リングバッファで Bluetooth の送信へ渡すところ（HFP・A2DP）の数
+struct FeedStats {
+    std::atomic<uint32_t> underruns{0};  // 足りなくなった回数
+    std::atomic<uint32_t> drops{0};      // 時計のずれを合わせるため、1 組捨てた回数（コーデックのほうが速い）
+    std::atomic<uint32_t> dups{0};       // 1 組重ねた回数（Bluetooth のほうが速い）
+    std::atomic<uint16_t> fill_ms{0};    // たまり具合（約 1 秒でならした値、ms）
+    std::atomic<uint32_t> taken{0};      // Bluetooth の送信に渡した組の数（送り始めてからの累計）
+};
+
 struct AppState {
     // Bluetooth
     std::atomic<BtState> bt_state{BtState::Off};
@@ -34,16 +52,20 @@ struct AppState {
     std::atomic<uint32_t> source_gen{0};     // 音声接続が開閉する（サンプルレートが変わる）たびに増える
     std::atomic<uint32_t> ring_overflows{0}; // リングバッファ溢れ（データ欠け）の回数
 
-    // コーデックと、受信の経路（無線機 → インカム、#7）
+    // コーデックと、無線機の音をインカムへ送る経路（#7・#20）
     std::atomic<bool> codec_running{false};
-    std::atomic<int16_t> radio_in_peak_x10{-1200};    // コーデックの入力の最大値（dBFS × 10、100ms ごと）
+    // コーデックの入力の最大値（dBFS × 10、100ms ごと）。左右別々
+    std::atomic<int16_t> radio_in_l_x10{-1200};
+    std::atomic<int16_t> radio_in_r_x10{-1200};
+    // A2DP へ渡す音（44.1kHz に変換したあと）の最大値（dBFS × 10、約 100ms ごと）。左右別々
+    std::atomic<int16_t> a2dp_out_l_x10{-1200};
+    std::atomic<int16_t> a2dp_out_r_x10{-1200};
     std::atomic<uint32_t> codec_timeouts{0};          // コーデックから 100ms 待っても届かなかった回数
-    std::atomic<uint32_t> to_intercom_underruns{0};   // インカムへ送る音が足りなくなった回数
-    // 時計のずれを合わせるため、1 サンプル捨てた（コーデックが速い）・重ねた（Bluetooth が速い）回数
-    std::atomic<uint32_t> to_intercom_drops{0};
-    std::atomic<uint32_t> to_intercom_dups{0};
-    std::atomic<uint16_t> to_intercom_fill_ms{0};     // インカムへ送る音のたまり具合（ならした値、ms）
-    std::atomic<uint32_t> to_intercom_taken{0};       // Bluetooth の送信に渡したサンプル数（送り始めてからの累計）
+    FeedStats hfp_feed;   // HFP（16kHz・8kHz のモノラル）
+    FeedStats a2dp_feed;  // A2DP（44.1kHz のステレオ、#20）
+
+    // A2DP（#20）
+    std::atomic<A2dpState> a2dp_state{A2dpState::Off};
 };
 
 extern AppState g_state;

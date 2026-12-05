@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "app_state.h"
+#include "audio_path.h"
 #include "bt_diag.h"
 #include "esp_bt.h"
 #include "esp_bt_device.h"
@@ -66,6 +67,8 @@ esp_timer_handle_t s_auto_audio_timer = nullptr;
 esp_timer_handle_t s_tx_timer = nullptr;
 std::atomic<int32_t> s_tx_credit{0};  // 送ってよいバイト数
 int64_t s_tx_last_us = 0;
+// 送ってよいバイト数を足すときの端数（バイト × 1,000,000）。切り捨てると、1 秒に約 100 バイト少なくなる
+int64_t s_tx_frac = 0;
 int s_tx_ticks = 0;
 // 送信の合図（esp_hf_ag_outgoing_data_ready）を出してよいか。閉じる・切断を頼んだ時点で止める
 std::atomic<bool> s_tx_active{false};
@@ -229,13 +232,14 @@ bool fill_loopback(uint8_t* buf, uint32_t len) {
     return true;
 }
 
-// 送信。スタックは「データを返す限り」呼び続けるので、時間に見合った分だけ返す（ふだんは無音）
+// 送信。スタックは「データを返す限り」呼び続けるので、時間に見合った分だけ返す。
+// ふだんは無線機の受信音（audio_path）。ループバック中は、受信した声を返す
 uint32_t outgoing_cb(uint8_t* buf, uint32_t len) {
     s_tx_pulled.store(true);
     int32_t credit = s_tx_credit.load();
     if (credit < static_cast<int32_t>(len)) return 0;
     s_tx_credit.fetch_sub(len);
-    if (!fill_loopback(buf, len)) memset(buf, 0, len);
+    if (!fill_loopback(buf, len)) audio_path::take_for_intercom(buf, len / 2);
     return len;
 }
 
@@ -248,7 +252,9 @@ void tx_timer_cb(void*) {
     int64_t elapsed = now - s_tx_last_us;
     s_tx_last_us = now;
     int32_t bytes_per_sec = static_cast<int32_t>(s_rate.load()) * 2;
-    int32_t add = static_cast<int32_t>(bytes_per_sec * elapsed / 1000000);
+    const int64_t scaled = static_cast<int64_t>(bytes_per_sec) * elapsed + s_tx_frac;
+    int32_t add = static_cast<int32_t>(scaled / 1000000);
+    s_tx_frac = scaled % 1000000;
     int32_t cap = bytes_per_sec * 30 / 1000;  // 溜めるのは 30ms 分まで
     int32_t credit = std::min(s_tx_credit.load() + add, cap);
     s_tx_credit.store(credit);
@@ -364,6 +370,7 @@ void on_audio_connected(uint32_t rate, Codec codec, uint16_t handle) {
     esp_hf_ag_register_data_callback(incoming_cb, outgoing_cb);
     s_loop_reset.store(true);
     s_tx_credit.store(0);
+    s_tx_frac = 0;
     s_tx_pulled.store(false);
     s_tx_idle_ticks = 0;
     s_tx_active.store(true);

@@ -33,6 +33,17 @@ struct AppState {
     std::atomic<uint32_t> sample_rate{0};    // 0 = 音声なし
     std::atomic<uint32_t> source_gen{0};     // 音声接続が開閉する（サンプルレートが変わる）たびに増える
     std::atomic<uint32_t> ring_overflows{0}; // リングバッファ溢れ（データ欠け）の回数
+
+    // コーデックと、受信の経路（無線機 → インカム、#7）
+    std::atomic<bool> codec_running{false};
+    std::atomic<int16_t> radio_in_peak_x10{-1200};    // コーデックの入力の最大値（dBFS × 10、100ms ごと）
+    std::atomic<uint32_t> codec_timeouts{0};          // コーデックから 100ms 待っても届かなかった回数
+    std::atomic<uint32_t> to_intercom_underruns{0};   // インカムへ送る音が足りなくなった回数
+    // 時計のずれを合わせるため、1 サンプル捨てた（コーデックが速い）・重ねた（Bluetooth が速い）回数
+    std::atomic<uint32_t> to_intercom_drops{0};
+    std::atomic<uint32_t> to_intercom_dups{0};
+    std::atomic<uint16_t> to_intercom_fill_ms{0};     // インカムへ送る音のたまり具合（ならした値、ms）
+    std::atomic<uint32_t> to_intercom_taken{0};       // Bluetooth の送信に渡したサンプル数（送り始めてからの累計）
 };
 
 extern AppState g_state;

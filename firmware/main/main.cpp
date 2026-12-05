@@ -1,10 +1,12 @@
 // m5-radio-bt-adapter: アマチュア無線機とバイク用インカムを M5Stack Core2 で橋渡しする
 //
-// いまは、インカムと HFP でつなぐところまで（#5）。音はまだコーデックに通さない
-// （受け取った声は捨て、送るのは無音。メニューのループバックで、受け取った声をインカムへ返せる）。
+// いまは、無線機の受信音（コーデックの入力）をインカムへ送るところまで（#7）。
+// インカムから受けた声は、まだ無線機へ出さない（#8）。メニューのループバックで、受けた声をインカムへ返せる。
 #include "M5Unified.h"
 #include "app_state.h"
+#include "audio_path.h"
 #include "bt_ag.h"
+#include "codec.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "settings.h"
@@ -33,6 +35,14 @@ extern "C" void app_main() {
     sound::init();
     M5.Display.setFont(&fonts::efontJA_16);
     M5.Display.drawString("起動中…", 10, 10);
+
+    // コーデックの設定は、内部の I2C を M5Unified と共有する。UI タスクを動かす前に済ませる
+    if (codec::start()) {
+        g_state.codec_running.store(true);
+        audio_path::start();
+    } else {
+        event_log("コーデック（%s）が動きません", codec::name());
+    }
     log_heap("BT 前");
 
     bt_ag::init();

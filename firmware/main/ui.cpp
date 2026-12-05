@@ -1047,12 +1047,18 @@ void print_status() {
     Codec codec = g_state.codec.load();
     int role = bt_ag::link_role();
     printf("@status uptime_s=%lu screen=%s display=%s bt=%s role=%s reconnecting=%d peer=\"%s\" codec=%s "
-           "audio_wanted=%d loopback=%d drop=%s battery=%d charging=%d usb=%d gain=%d autoconnect=%d\n",
+           "audio_wanted=%d loopback=%d drop=%s battery=%d charging=%d usb=%d gain=%d autoconnect=%d "
+           "radio_codec=%d radio_in=%.1f codec_timeouts=%lu fill_ms=%u taken=%lu underruns=%lu drops=%lu dups=%lu overflows=%lu\n",
            (unsigned long)(millis32() / 1000), kScreenNames[static_cast<int>(s_screen)], s_screen_on ? "on" : "off",
            kBtNames[static_cast<int>(g_state.bt_state.load())], role == 0 ? "central" : role == 1 ? "peripheral" : "-",
            bt_ag::reconnecting(), peer, codec == Codec::Msbc ? "msbc" : codec == Codec::Cvsd ? "cvsd" : "none",
            bt_ag::audio_wanted(), g_state.loopback.load(), drop, s_battery, s_charging, usb_power(),
-           g_state.hf_mic_gain.load(), g_state.reconnect_on_boot.load());
+           g_state.hf_mic_gain.load(), g_state.reconnect_on_boot.load(), g_state.codec_running.load(),
+           g_state.radio_in_peak_x10.load() / 10.0, (unsigned long)g_state.codec_timeouts.load(),
+           (unsigned)g_state.to_intercom_fill_ms.load(), (unsigned long)g_state.to_intercom_taken.load(),
+           (unsigned long)g_state.to_intercom_underruns.load(),
+           (unsigned long)g_state.to_intercom_drops.load(), (unsigned long)g_state.to_intercom_dups.load(),
+           (unsigned long)g_state.ring_overflows.load());
 }
 
 void print_devices() {

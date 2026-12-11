@@ -8,7 +8,6 @@ namespace {
 
 const char* TAG = "codec_link";
 constexpr gpio_num_t kToCodec = GPIO_NUM_26;
-constexpr gpio_num_t kFromCodec = GPIO_NUM_35;
 constexpr std::size_t kFrameBytes = 2 * sizeof(std::int32_t);
 
 i2s_chan_handle_t s_tx = nullptr;
@@ -36,7 +35,7 @@ bool start(Role role) {
     std_cfg.gpio_cfg.bclk = kBclkPin;
     std_cfg.gpio_cfg.ws = kLrckPin;
     std_cfg.gpio_cfg.dout = kToCodec;
-    std_cfg.gpio_cfg.din = kFromCodec;
+    std_cfg.gpio_cfg.din = kFromCodecPin;
     if (i2s_channel_init_std_mode(s_tx, &std_cfg) != ESP_OK || i2s_channel_init_std_mode(s_rx, &std_cfg) != ESP_OK ||
         i2s_channel_enable(s_tx) != ESP_OK || i2s_channel_enable(s_rx) != ESP_OK) {
         ESP_LOGE(TAG, "I2S を動かせなかった");
@@ -55,6 +54,10 @@ void stop() {
     };
     del(s_tx);
     del(s_rx);
+    // I2S ドライバは、チャンネルを消しても、スレーブで動かし直しても、端子の出力を切らない。マスタで動かしたあとは
+    // BCLK と LRCK を出力したままになり、コーデックが出すクロックとぶつかるので、ここで入力に戻す
+    gpio_set_direction(kBclkPin, GPIO_MODE_INPUT);
+    gpio_set_direction(kLrckPin, GPIO_MODE_INPUT);
 }
 
 std::size_t read(std::int32_t* frames, std::size_t n, int timeout_ms) {

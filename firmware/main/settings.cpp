@@ -156,6 +156,42 @@ void set_reconnect_on_boot(bool on) {
     nvs_close(h);
 }
 
+bool get_a2dp_listen() {
+    nvs_handle_t h;
+    uint8_t v = 1;
+    if (nvs_open(kNamespace, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "a2dp_listen", &v);
+        nvs_close(h);
+    }
+    return v != 0;
+}
+
+void set_a2dp_listen(bool on) {
+    nvs_handle_t h;
+    if (nvs_open(kNamespace, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, "a2dp_listen", on ? 1 : 0);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+int get_hfp_hold_min() {
+    nvs_handle_t h;
+    uint8_t v = 5;
+    if (nvs_open(kNamespace, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "hfp_hold_min", &v);
+        nvs_close(h);
+    }
+    return v;
+}
+
+void set_hfp_hold_min(int min) {
+    nvs_handle_t h;
+    if (nvs_open(kNamespace, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, "hfp_hold_min", static_cast<uint8_t>(min));
+    nvs_commit(h);
+    nvs_close(h);
+}
+
 bool erase_all() {
     esp_err_t err = nvs_flash_erase();  // 開いているハンドルは閉じてから消す
     if (err != ESP_OK) ESP_LOGE(TAG, "NVS の消去に失敗: %s", esp_err_to_name(err));

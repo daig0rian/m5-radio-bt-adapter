@@ -16,6 +16,7 @@ namespace codec_link {
 constexpr int kSampleRate = 48000;
 constexpr gpio_num_t kBclkPin = GPIO_NUM_19;
 constexpr gpio_num_t kLrckPin = GPIO_NUM_27;
+constexpr gpio_num_t kFromCodecPin = GPIO_NUM_35;  // コーデック → Core2（ADCDAT）
 
 // Core2 の役目
 enum class Role {

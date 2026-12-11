@@ -29,6 +29,14 @@ void set_mic_gain(int gain);
 bool get_reconnect_on_boot();
 void set_reconnect_on_boot(bool on);
 
+// 無線機の音を A2DP（ステレオ）で聞くか（#21）。保存していなければ true
+bool get_a2dp_listen();
+void set_a2dp_listen(bool on);
+
+// PTT を離してから A2DP に戻すまで、HFP のまま待つ時間（分、#21）。保存していなければ 5
+int get_hfp_hold_min();
+void set_hfp_hold_min(int min);
+
 // NVS をすべて消す（このプロジェクトの設定・Bluedroid のペアリングの鍵・M5GFX の機種の控え）。
 // 消したあとは再起動すること
 bool erase_all();

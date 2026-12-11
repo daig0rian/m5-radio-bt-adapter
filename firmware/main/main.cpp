@@ -1,6 +1,7 @@
 // m5-radio-bt-adapter: アマチュア無線機とバイク用インカムを M5Stack Core2 で橋渡しする
 //
 // いまは、無線機の受信音（コーデックの入力）をインカムへ送るところまで（HFP は #7、A2DP は #20）。
+// ふだんは A2DP で聞き、PTT を押すと HFP に切り替える（#21）。
 // インカムから受けた声は、まだ無線機へ出さない（#8）。メニューのループバックで、受けた声をインカムへ返せる。
 #include "M5Unified.h"
 #include "a2dp_src.h"
@@ -10,6 +11,7 @@
 #include "codec.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "radio_mode.h"
 #include "settings.h"
 #include "sound.h"
 #include "ui.h"
@@ -48,6 +50,7 @@ extern "C" void app_main() {
 
     bt_ag::init();
     a2dp_src::init();
+    radio_mode::init();
     log_heap("BT 後");
 
     ui::start();

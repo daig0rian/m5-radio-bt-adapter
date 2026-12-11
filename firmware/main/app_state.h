@@ -61,6 +61,8 @@ struct AppState {
     std::atomic<int16_t> a2dp_out_l_x10{-1200};
     std::atomic<int16_t> a2dp_out_r_x10{-1200};
     std::atomic<uint32_t> codec_timeouts{0};          // コーデックから 100ms 待っても届かなかった回数
+    std::atomic<uint32_t> codec_stalls{0};            // コーデックの音が止まった（0.3 秒続けて届かなかった）回数
+    std::atomic<uint32_t> codec_stall_at_ms{0};       // 最後に止まった時刻（起動からの ms）
     FeedStats hfp_feed;   // HFP（16kHz・8kHz のモノラル）
     FeedStats a2dp_feed;  // A2DP（44.1kHz のステレオ、#20）
 

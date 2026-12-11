@@ -9,6 +9,7 @@ idf_component_register(
         "bt_sc_guard.c"
         "msbc_plc.c"
         "pcm_ring.cpp"
+        "radio_mode.cpp"
         "settings.cpp"
         "sound.cpp"
         "ui.cpp"
@@ -17,6 +18,7 @@ idf_component_register(
         "wm8731.cpp"
         "codec_link.cpp"
         "clock_probe.cpp"
+        "i2c_phase.cpp"
     INCLUDE_DIRS "."
 )
 

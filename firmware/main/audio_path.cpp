@@ -21,6 +21,7 @@ const char* TAG = "audio_path";
 
 constexpr std::size_t kBlockFrames = 240;        // 5ms（48kHz）。3 と 6 で割り切れる
 constexpr std::size_t kPeakWindowFrames = 4800;  // 入力の大きさは 100ms ごとに測る
+constexpr int kStallTimeouts = 3;  // 100ms の待ちがこの回数続いたら、音が止まったとみる（調べるための記録）
 constexpr int kTaskPriority = 10;
 constexpr int kTaskCore = 1;
 
@@ -262,6 +263,8 @@ private:
 Feed s_hfp(g_state.hfp_feed, 1);
 Feed s_a2dp(g_state.a2dp_feed, 2);
 std::atomic<uint32_t> s_a2dp_rate{0};
+std::atomic<bool> s_pause{false};   // 休むよう頼まれた
+std::atomic<bool> s_paused{false};  // 音のタスクが休んでいる（コーデックから受けていない）
 Resampler441 s_resampler;
 
 // 最大値を dBFS × 10 に（full はフルスケールの値）
@@ -286,13 +289,46 @@ void audio_task(void*) {
     std::int64_t peak_l = 0, peak_r = 0;        // コーデックの入力
     std::int32_t a2dp_peak_l = 0, a2dp_peak_r = 0;  // A2DP へ渡す音
     std::size_t peak_frames = 0;
+    int timeouts_in_row = 0;
+    uint32_t last_ok_ms = millis32();
+    std::int32_t last_l = 0, last_r = 0;  // 最後に届いた組
 
     for (;;) {
+        if (s_pause.load()) {
+            // 試験でクロックや I2S を止めている。受けずに待つ（止まった音として数えない）
+            s_paused.store(true);
+            vTaskDelay(pdMS_TO_TICKS(20));
+            timeouts_in_row = 0;
+            last_ok_ms = millis32();
+            continue;
+        }
+        s_paused.store(false);
         const std::size_t n = codec::read(frames, kBlockFrames, 100);
         if (n < kBlockFrames) {
-            if (n == 0) g_state.codec_timeouts.fetch_add(1);
+            if (n == 0) {
+                g_state.codec_timeouts.fetch_add(1);
+                if (++timeouts_in_row == kStallTimeouts) {
+                    // 音が止まった。原因を調べるため、そのときのようすを残す
+                    g_state.codec_stalls.fetch_add(1);
+                    g_state.codec_stall_at_ms.store(millis32());
+                    ESP_LOGW(TAG,
+                             "コーデックの音が止まった（最後に届いてから %lu ms。直前の最大値 左 %.1f・右 %.1f dBFS、"
+                             "最後の組 %08lx %08lx）",
+                             static_cast<unsigned long>(millis32() - last_ok_ms),
+                             to_centi(peak_l, 2147483648.0) / 10.0, to_centi(peak_r, 2147483648.0) / 10.0,
+                             static_cast<unsigned long>(last_l), static_cast<unsigned long>(last_r));
+                }
+            }
             continue;  // 途中までのブロックは捨てる（ふだんは起きない）
         }
+        if (timeouts_in_row >= kStallTimeouts) {
+            ESP_LOGW(TAG, "コーデックの音が戻った（止まっていた時間 %lu ms）",
+                     static_cast<unsigned long>(millis32() - last_ok_ms));
+        }
+        timeouts_in_row = 0;
+        last_ok_ms = millis32();
+        last_l = frames[2 * (n - 1)];
+        last_r = frames[2 * (n - 1) + 1];
         for (std::size_t i = 0; i < n; ++i) {
             peak_l = std::max(peak_l, std::llabs(static_cast<std::int64_t>(frames[2 * i])));
             peak_r = std::max(peak_r, std::llabs(static_cast<std::int64_t>(frames[2 * i + 1])));
@@ -368,6 +404,10 @@ void start() {
 void take_for_hfp(void* out, std::size_t n) { s_hfp.take(out, n); }
 
 void set_a2dp_rate(std::uint32_t rate) { s_a2dp_rate.store(rate); }
+
+void pause(bool on) { s_pause.store(on); }
+
+bool paused() { return s_paused.load(); }
 
 void take_for_a2dp(void* out, std::size_t frames) { s_a2dp.take(out, frames); }
 

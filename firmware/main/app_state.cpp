@@ -12,7 +12,7 @@
 
 AppState g_state;
 
-static const char* TAG = "event";
+static const char* TAG = "画面ログ";  // シリアルで、画面のログから来た行だと分かるように
 
 namespace {
 portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;

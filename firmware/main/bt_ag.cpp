@@ -324,11 +324,9 @@ void auto_audio_cb(void*) {
         event_log("マイク感度を %d に設定", saved);
     }
     if (!s_audio_on.load() && g_state.bt_state.load() == BtState::Connected) {
-        if (!s_audio_wanted.load()) {
-            event_log("音声接続はオフのままにします");
-            return;
-        }
-        event_log("音声接続を開きます");
+        // 開かないと決めているとき（A2DP で聞くなど。radio_mode が決める）は、何もしない
+        if (!s_audio_wanted.load()) return;
+        event_log("HFP音声接続を開きます");
         mark_audio_request();
         esp_hf_ag_audio_connect(s_peer);
     }
@@ -389,7 +387,7 @@ void on_audio_disconnected() {
     s_tx_active.store(false);
     bool was_on = s_audio_on.exchange(false);
     esp_timer_stop(s_tx_timer);
-    if (g_state.loopback.exchange(false)) event_log("ループバック終了（音声切断）");
+    if (g_state.loopback.exchange(false)) event_log("ループバック終了（HFP音声切断）");
     s_rate.store(0);
     g_state.codec.store(Codec::None);
     esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
@@ -456,13 +454,13 @@ void hf_cb(esp_hf_cb_event_t event, esp_hf_cb_param_t* p) {
         case ESP_HF_AUDIO_STATE_EVT: {
             auto st = p->audio_stat.state;
             if (st == ESP_HF_AUDIO_STATE_CONNECTED) {
-                event_log("音声接続 CVSD 8kHz");
+                event_log("HFP音声接続 CVSD 8kHz");
                 on_audio_connected(8000, Codec::Cvsd, p->audio_stat.sync_conn_handle);
             } else if (st == ESP_HF_AUDIO_STATE_CONNECTED_MSBC) {
-                event_log("音声接続 mSBC 16kHz");
+                event_log("HFP音声接続 mSBC 16kHz");
                 on_audio_connected(16000, Codec::Msbc, p->audio_stat.sync_conn_handle);
             } else if (st == ESP_HF_AUDIO_STATE_DISCONNECTED) {
-                event_log("音声切断");
+                event_log("HFP音声切断");
                 on_audio_disconnected();
                 if (g_state.bt_state.load() == BtState::AudioOn) g_state.bt_state.store(BtState::Connected);
                 // 開き直しの途中なら、少し置いてから開く（auto_audio_cb が開く）
@@ -950,7 +948,7 @@ void audio_open() {
     s_audio_wanted.store(true);
     if (audio_busy() || g_state.bt_state.load() != BtState::Connected) return;
     mark_audio_request();
-    event_log("音声接続を開きます");
+    event_log("HFP音声接続を開きます");
     esp_hf_ag_audio_connect(s_peer);
 }
 
@@ -962,7 +960,7 @@ void audio_close() {
     if (s_reopening.exchange(false)) esp_timer_stop(s_reopen_timer);  // 閉じたままにする
     mark_audio_request();
     s_tx_active.store(false);  // 先に送信の合図を止める
-    event_log("音声接続を閉じます");
+    event_log("HFP音声接続を閉じます");
     esp_hf_ag_audio_disconnect(s_peer);
 }
 
@@ -971,7 +969,7 @@ bool last_open_was_reopen() { return s_open_by_reopen.load(); }
 bool audio_reopen() {
     if (!s_audio_on.load() || !s_audio_wanted.load() || audio_busy() || s_reopening.load()) return false;
     s_reopening.store(true);
-    event_log("音声接続を開き直します");
+    event_log("HFP音声接続を開き直します");
     mark_audio_request();
     s_tx_active.store(false);  // 先に送信の合図を止める
     esp_hf_ag_audio_disconnect(s_peer);

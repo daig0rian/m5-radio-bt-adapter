@@ -18,6 +18,7 @@ constexpr uint32_t kRate = 44100;  // ESP-IDF の中の SBC の符号化器は 4
 
 uint8_t s_peer[6] = {};
 std::atomic<bool> s_start_wanted{false};  // つながったら流し始める
+std::atomic<bool> s_unusable{false};      // つなぎに行って、つながらなかった
 
 void set_state(A2dpState st) { g_state.a2dp_state.store(st); }
 
@@ -48,6 +49,7 @@ void a2d_cb(esp_a2d_cb_event_t event, esp_a2d_cb_param_t* p) {
                 event_log("A2DP 接続");
                 if (s_start_wanted.load()) request_start();
             } else if (st == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
+                if (g_state.a2dp_state.load() == A2dpState::Connecting) s_unusable.store(true);  // 一度もつながらなかった
                 audio_path::set_a2dp_rate(0);
                 s_start_wanted.store(false);
                 set_state(A2dpState::Idle);
@@ -131,6 +133,15 @@ const char* on() {
             return nullptr;  // つないでいる・流し始めている・流している
     }
 }
+
+void suspend() {
+    const A2dpState st = g_state.a2dp_state.load();
+    if (st == A2dpState::Streaming || st == A2dpState::Starting) esp_a2d_media_ctrl(ESP_A2D_MEDIA_CTRL_SUSPEND);
+}
+
+bool usable() { return !s_unusable.load(); }
+
+void reset_usable() { s_unusable.store(false); }
 
 void off() {
     s_start_wanted.store(false);

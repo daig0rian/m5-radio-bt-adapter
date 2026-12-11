@@ -31,4 +31,9 @@ void set_a2dp_rate(std::uint32_t rate);
 // 足りないときは無音で埋める
 void take_for_a2dp(void* out, std::size_t frames);
 
+// コーデックから受けるのを休む・再開する（試験でクロックや I2S を止めるとき用）。
+// paused() が true になってから、I2S を止める（受けている途中で止めないように）
+void pause(bool on);
+bool paused();
+
 }  // namespace audio_path

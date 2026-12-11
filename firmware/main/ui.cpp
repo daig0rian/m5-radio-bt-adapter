@@ -8,10 +8,16 @@
 
 #include "M5Unified.h"
 #include "a2dp_src.h"
+#include "audio_path.h"
+#include "radio_mode.h"
 #include "bt_ag.h"
 #include "bt_diag.h"
+#include "clock_probe.h"
+#include "codec.h"
+#include "codec_link.h"
 #include "esp_system.h"
 #include "esp_vfs.h"
+#include "i2c_phase.h"
 #include "settings.h"
 #include "sound.h"
 
@@ -105,9 +111,11 @@ const char* link_label() {
         case BtState::Idle: return "未接続";
         case BtState::Discovering: return "検索中";
         case BtState::Connecting: return "接続中…";
-        case BtState::Connected: return "接続済み（音声なし）";
+        case BtState::Connected:
+            return g_state.a2dp_state.load() == A2dpState::Streaming ? "接続済み（A2DP 再生中）"
+                                                                     : "接続済み（HFP音声なし）";
         case BtState::AudioOn:
-            return g_state.codec.load() == Codec::Msbc ? "音声 mSBC 16kHz" : "音声 CVSD 8kHz";
+            return g_state.codec.load() == Codec::Msbc ? "HFP音声 mSBC 16kHz" : "HFP音声 CVSD 8kHz";
     }
     return "";
 }
@@ -239,12 +247,115 @@ constexpr int kBatteryPresentMv = 2500;
 int s_empty_count = 0;
 bool s_battery_empty = false;
 int s_usb_logged = -1;  // ログに残した USB 給電の有無（-1 = まだ）
+bool s_usb = true;      // 最後に読めた USB 給電の有無
+uint32_t s_axp_read_errors = 0;
+
+// AXP192 の状態のレジスタ（0x00）と、その中の ACIN があるかのビット
+constexpr uint8_t kAxp192Status = 0x00;
+constexpr uint8_t kAxp192AcinPresent = 0x80;
 
 // USB から給電されているか。Core2 の初期型（AXP192）は USB が ACIN につながり、VBUS は 5V の端子（M-Bus・Grove）の側。
 // 電池で動いているときも Core2 が 5V の端子へ昇圧して出すので、VBUS の電圧では USB の有無が分からない。
+// M5Unified の isACIN は、I2C で読めないと「USB なし」を返す。読めなかったときは数えて、前の値のままにする
 bool usb_power() {
-    if (M5.Power.getType() == m5::Power_Class::pmic_axp192) return M5.Power.Axp192.isACIN();
-    return M5.Power.getVBUSVoltage() > kVbusPresentMv;
+    if (M5.Power.getType() == m5::Power_Class::pmic_axp192) {
+        uint8_t v = 0;
+        if (M5.Power.Axp192.readRegister(kAxp192Status, &v, 1)) {
+            s_usb = v & kAxp192AcinPresent;
+        } else {
+            ++s_axp_read_errors;
+            ESP_LOGW("ui", "AXP192 を I2C で読めなかった（USB の有無は前の値のまま。%lu 回目）",
+                     static_cast<unsigned long>(s_axp_read_errors));
+        }
+        return s_usb;
+    }
+    s_usb = M5.Power.getVBUSVoltage() > kVbusPresentMv;
+    return s_usb;
+}
+
+// I2C の読み失敗が、通信のどの段で起きるかを調べる試験（i2cstress）。
+// 100ms ごとに、4 つの読みを 1 バイトずつ行う。読む順は毎回ずらす。
+// AXP192 は、レジスタ番号の最後のビットが 0 のもの（0x00）と 1 のもの（0x01）を読む。
+// WM8731 が AXP192 あての通信を 1 クロックずれて自分あてと取り違えると、WM8731 の ACK は各バイトの 8 ビット目に重なる。
+// 0x00 では重なるビットが 0 なので、読みのアドレス（R/W が 1）でだけぶつかる。0x01 では、レジスタ番号でもぶつかる
+struct StressTarget {
+    const char* name;
+    uint8_t addr;
+    uint8_t reg;
+    bool check_value;  // 値が変わらないはずのレジスタ
+    uint32_t ok;
+    uint32_t fail;
+    uint32_t stage_fail[5];  // 段ごとの失敗（read_staged の戻り値で数える。0 は使わない）
+    bool have_value;
+    uint8_t value;  // 最初に読めた値
+    uint32_t odd;   // 最初に読めた値とちがった回数
+};
+StressTarget s_stress[] = {
+    {"axp", 0x34, 0x00, true, 0, 0, {}, false, 0, 0},    // AXP192 の電源の状態（usb_power と同じレジスタ）
+    {"axp1", 0x34, 0x01, true, 0, 0, {}, false, 0, 0},   // AXP192 の充電の状態
+    {"touch", 0x38, 0xA8, true, 0, 0, {}, false, 0, 0},  // FT6336U の製造元の ID
+    {"imu", 0x68, 0x75, true, 0, 0, {}, false, 0, 0},    // MPU6886 の WHO_AM_I（電池ボトム）
+};
+constexpr std::size_t kStressCount = sizeof(s_stress) / sizeof(s_stress[0]);
+constexpr uint32_t kStressIntervalMs = 100;
+constexpr uint32_t kStressI2cHz = 400000;  // M5Unified が AXP192 を読むときと同じ
+bool s_stress_on = false;
+uint32_t s_stress_last = 0;
+std::size_t s_stress_turn = 0;
+
+// 読む通信を段ごとに進め、どの段で失敗したかを返す（0 = 読めた）。M5Unified の readRegister と同じ順に送る。
+// M5GFX の I2C は、ある段の ACK や調停負けを、次の段を始めるときに確かめるので、失敗は次の段の呼び出しで分かる。
+// 1：アドレス（書き）、2：レジスタ番号、3：くり返しの START とアドレス（読み）、4：データと STOP
+int read_staged(uint8_t addr, uint8_t reg, uint8_t* v) {
+    const auto& bus = M5.In_I2C;
+    if (!bus.start(addr, false, kStressI2cHz)) return 1;
+    int stage = 0;
+    if (!bus.write(reg)) {
+        stage = 1;
+    } else if (!bus.restart(addr, true, kStressI2cHz)) {
+        stage = 2;
+    } else if (!bus.read(v, 1, true)) {
+        stage = 3;
+    }
+    const bool end_ok = bus.stop();
+    if (stage == 0 && !end_ok) stage = 4;
+    return stage;
+}
+
+void stress_tick(uint32_t now) {
+    if (!s_stress_on || now - s_stress_last < kStressIntervalMs) return;
+    s_stress_last = now;
+    for (std::size_t i = 0; i < kStressCount; ++i) {
+        StressTarget& t = s_stress[(s_stress_turn + i) % kStressCount];
+        uint8_t v = 0;
+        const int stage = read_staged(t.addr, t.reg, &v);
+        if (stage == 0) {
+            ++t.ok;
+            if (!t.have_value) {
+                t.have_value = true;
+                t.value = v;
+            } else if (t.check_value && v != t.value) {
+                ++t.odd;
+                ESP_LOGW("ui", "I2C の読み値がちがう（試験）：%s %02x（最初 %02x）", t.name, v, t.value);
+            }
+        } else {
+            ++t.fail;
+            ++t.stage_fail[stage];
+            ESP_LOGW("ui", "I2C の読み失敗（試験）：%s 段 %d", t.name, stage);
+        }
+    }
+    s_stress_turn = (s_stress_turn + 1) % kStressCount;
+}
+
+void print_stress() {
+    printf("@i2cstress %s", s_stress_on ? "on" : "off");
+    for (const StressTarget& t : s_stress) {
+        printf(" %s=%lu/%lu/%lu.%lu.%lu.%lu/%lu", t.name, static_cast<unsigned long>(t.ok),
+               static_cast<unsigned long>(t.fail), static_cast<unsigned long>(t.stage_fail[1]),
+               static_cast<unsigned long>(t.stage_fail[2]), static_cast<unsigned long>(t.stage_fail[3]),
+               static_cast<unsigned long>(t.stage_fail[4]), static_cast<unsigned long>(t.odd));
+    }
+    printf("\n");
 }
 
 void read_power() {
@@ -288,8 +399,27 @@ void draw_main() {
 
     // ヘッダー（2 段）。上: 動きの状態と電池、下: 接続の状態
     s_cv.fillRect(0, 0, kW, kMainHeaderH, kPanel);
-    if (g_state.loopback.load()) text(kFont16, kAccent, 6, 3, "ループバック中");
-    else text(kFont16, kDim, 6, 3, "待機中");
+    if (g_state.loopback.load()) {
+        text(kFont16, kAccent, 6, 3, "ループバック中");
+    } else {
+        switch (radio_mode::phase()) {
+            case radio_mode::Phase::Talk: text(kFont16, kRed, 6, 3, "送信中"); break;
+            case radio_mode::Phase::ToTalk: text(kFont16, kOrange, 6, 3, "送信の準備中"); break;
+            case radio_mode::Phase::Listen:
+                text(kFont16, kGreen, 6, 3, radio_mode::listening_a2dp() ? "受信（A2DP）" : "受信（HFP）");
+                break;
+            case radio_mode::Phase::Hold: {
+                const uint32_t left = radio_mode::hold_left_sec();
+                char b[48];
+                snprintf(b, sizeof(b), "受信（HFP）  A2DP まで %lu:%02lu", (unsigned long)(left / 60),
+                         (unsigned long)(left % 60));
+                text(kFont16, kGreen, 6, 3, b);
+                break;
+            }
+            case radio_mode::Phase::ToListen: text(kFont16, kDim, 6, 3, "切り替え中"); break;
+            default: text(kFont16, kDim, 6, 3, "待機中"); break;
+        }
+    }
     header_icons();
     text(kFont12, kText, 6, 25, link_label());
 
@@ -320,13 +450,15 @@ void draw_main() {
     else if (st == BtState::Idle) a = peer[0] ? "BT接続" : "機器検索";
     else if (st == BtState::Discovering) a = "検索中";
     else a = "BT切断";
-    buttons(a, "メニュー", "");
+    buttons(a, "メニュー", "送信");  // 右のボタンは、押している間だけ送信（PTT）
 }
 
 // メニューの行。画面に収まらない分は、指でなぞって上下にスクロールする
 enum MenuRow {
     kRowPair,
     kRowAudio,
+    kRowA2dpListen,
+    kRowHoldMin,
     kRowLoopback,
     kRowMicGain,
     kRowLogView,
@@ -393,9 +525,25 @@ void draw_menu() {
                 text(kFont16, kText, 16, yc, "機器を探す（ペアリング）", textdatum_t::middle_left);
                 break;
             case kRowAudio:
-                text(kFont16, connected ? kText : kDim, 16, yc, "音声接続", textdatum_t::middle_left);
+                text(kFont16, connected ? kText : kDim, 16, yc, "HFP音声接続", textdatum_t::middle_left);
                 toggle_switch(yc, audio_on, connected, bt_ag::audio_busy());
                 break;
+            case kRowA2dpListen: {
+                const bool usable = !connected || a2dp_src::usable();
+                text(kFont16, usable ? kText : kDim, 16, yc, "A2DP で聞く", textdatum_t::middle_left);
+                if (!usable) text(kFont12, kDim, kRowNoteX, yc, "非対応機器", textdatum_t::middle_left);
+                toggle_switch(yc, radio_mode::a2dp_listen(), usable, false);
+                break;
+            }
+            case kRowHoldMin: {
+                const int m = radio_mode::hold_min();
+                char b[16];
+                if (m == 0) strlcpy(b, "すぐ", sizeof(b));
+                else snprintf(b, sizeof(b), "%d分", m);
+                text(kFont16, kText, 16, yc, "A2DP に戻すまで", textdatum_t::middle_left);
+                text(kFont16, kText, kW - 16, yc, b, textdatum_t::middle_right);
+                break;
+            }
             case kRowLoopback:
                 text(kFont16, audio_on ? kText : kDim, 16, yc, "ループバックモニター", textdatum_t::middle_left);
                 toggle_switch(yc, g_state.loopback.load(), audio_on, false);
@@ -701,7 +849,7 @@ const char* set_loopback(bool on) {
         bt_ag::set_loopback(false);
         return nullptr;
     }
-    if (g_state.bt_state.load() != BtState::AudioOn) return "音声接続中に使えます";
+    if (g_state.bt_state.load() != BtState::AudioOn) return "HFP音声接続中に使えます";
     bt_ag::set_loopback(true);
     return nullptr;
 }
@@ -768,6 +916,18 @@ void on_menu(int btn, int x, int y) {
         case kRowAudio:
             show(set_audio(st != BtState::AudioOn));
             break;
+        case kRowA2dpListen:
+            if (st >= BtState::Connected && !a2dp_src::usable()) break;  // A2DP が使えない機器では押せない
+            radio_mode::set_a2dp_listen(!radio_mode::a2dp_listen());
+            break;
+        case kRowHoldMin: {
+            // 押すたびに次の長さへ
+            constexpr int n = sizeof(radio_mode::kHoldChoices) / sizeof(radio_mode::kHoldChoices[0]);
+            int i = 0;
+            while (i < n && radio_mode::kHoldChoices[i] != radio_mode::hold_min()) ++i;
+            radio_mode::set_hold_min(radio_mode::kHoldChoices[(i + 1) % n]);
+            break;
+        }
         case kRowLoopback:
             show(set_loopback(!g_state.loopback.load()));
             break;
@@ -929,6 +1089,8 @@ void press(int btn, int x, int y) {
     }
 }
 
+bool s_ptt_down = false;  // 画面のボタンで PTT を押している
+
 bool handle_input() {
     if (M5.BtnPWR.wasHold()) {
         graceful_shutdown();
@@ -940,10 +1102,25 @@ bool handle_input() {
     }
     if (!s_screen_on) return false;  // 消灯中はほかの操作を受け付けない
 
+    // メイン画面の右のボタンは、押している間だけ送信（PTT）。画面の下の丸印でも、画面に描いた「送信」でもよい
+    {
+        auto t = M5.Touch.getDetail();
+        const bool on_label = t.isPressed() && t.base_y >= kBtnY && t.base_y < kH && t.base_x >= 214;
+        const bool down = s_screen == Screen::Main && (M5.BtnC.isPressed() || on_label);
+        if (down != s_ptt_down) {
+            s_ptt_down = down;
+            radio_mode::ptt(down);
+            return true;  // すぐ描き直す
+        }
+    }
+
     int btn = -1;
     if (M5.BtnA.wasClicked()) btn = 0;
     else if (M5.BtnB.wasClicked()) btn = 1;
     else if (M5.BtnC.wasClicked()) btn = 2;
+    // 押したボタンを残す（思いがけない操作が起きたとき、指で触れたのか、タッチパネルが拾ったのかを見分ける）
+    constexpr const char* kBtnSide[] = {"左", "真ん中", "右"};
+    if (btn >= 0) ESP_LOGI("ui", "押したボタン：%s（丸印）", kBtnSide[btn]);
 
     int x = -1, y = -1;
     if (btn < 0) {
@@ -984,7 +1161,10 @@ bool handle_input() {
         x = t.x;
         y = t.y;
         // 画面下端に描いたボタンの文字を押した場合も、同じボタンとして扱う
-        if (y >= kBtnY) btn = std::clamp(x / 107, 0, 2);
+        if (y >= kBtnY) {
+            btn = std::clamp(x / 107, 0, 2);
+            ESP_LOGI("ui", "押したボタン：%s（タッチ x=%d y=%d）", kBtnSide[btn], x, y);
+        }
     }
     press(btn, x, y);
     return true;
@@ -1002,9 +1182,26 @@ constexpr const char* kBtNames[] = {"off", "idle", "discovering", "connecting", 
 constexpr const char* kHelp[] = {
     "status                  状態を 1 行で返す",
     "bt connect|disconnect   最後に接続した機器につなぐ・切る（メイン画面の左のボタン）",
-    "audio on|off            音声接続（メニュー。以下も同じ）",
+    "audio on|off            HFP音声接続（メニュー。以下も同じ）",
     "loopback on|off         ループバックモニター",
-    "a2dp on|off             A2DP でつないで流す・止めて切る（HFP の音声接続は audio off で閉じておく）",
+    "a2dp on|off             A2DP でつないで流す・止めて切る（調べるとき用。ふだんは a2dplisten で決める）",
+    "a2dplisten on|off       A2DP で聞く（メニュー）",
+    "ptt on|off              PTT を押す・離す（メイン画面の右のボタンを押している間と同じ）",
+    "hold <分>               A2DP に戻すまで（メニュー。0 1 3 5 10 30 60。0 = すぐ）",
+    "clocks                  コーデックからの BCLK と LRCK の周波数と、ADCDAT の立ち上がりの数（1 秒あたり）を測る（動いている最中でも測れる。調べるとき用）",
+    "codecdiag               起動したときに見た、コーデックのようす（調べるとき用）",
+    "codectest on|clkoff|i2soff|rate8k|adc8k|dac8k|adcoff|core2clk|core2only",
+    "                        試験用：clkoff でコーデックのクロックだけを止め、i2soff で Core2 の I2S だけを止める。",
+    "                        rate8k でコーデックを 8kHz にする。adc8k は ADC だけ（ADCDAT が遅くなる）、",
+    "                        dac8k は DAC だけ（LRCK が遅くなる）を 8kHz にする。adcoff でコーデックの ADC だけを止める。",
+    "                        core2clk で Core2 がクロックを出し、core2only ではさらにコーデックを止める",
+    "i2cstress [on|off]      試験用：内部の I2C の AXP192（2 つのレジスタ）・タッチ・IMU を 100ms ごとに読み、",
+    "                        読めた回数、読めなかった回数と段（アドレス・レジスタ番号・読みのアドレス・データ）、",
+    "                        値が最初とちがった回数を数える。引数なしで数を返す",
+    "i2cphase <始め> <終わり> <きざみ> <周回>  試験用：AXP192 の reg 0x01 を読む通信を、LRCK の立ち上がりから",
+    "                        ずらして始め、ずらし方（ns）ごとの失敗を数える。cap <ns> で 1 回分の端子の切り替わりを記録する",
+    "codecreg <番号> <値>    試験用：コーデックのレジスタに値をそのまま書く（16 進は 0x を付ける）",
+    "codecprobe              コーデックのクロックを測り、外れていたら、どこを書き直すと戻るかを試して設定し直す（調べるとき用）",
     "gain <0-15>             マイク感度",
     "autoconnect on|off      起動時に再接続",
     "bright <0-2>            画面の明るさ（0 = 高）",
@@ -1040,6 +1237,47 @@ void reply(const char* cmd, const char* err) {
     if (err) reply_err(cmd, err);
     else reply_ok(cmd);
 }
+
+// I2C の読み失敗とクロックの関係を調べる試験（codectest）。止めるのはどちらか一方だけ
+enum class CodecTest : uint8_t { On, ClkOff, I2sOff, Rate8k, Adc8k, Dac8k, AdcOff, Core2Clk, Core2Only };
+constexpr const char* kCodecTestNames[] = {"on",    "clkoff", "i2soff",   "rate8k",   "adc8k",
+                                           "dac8k", "adcoff", "core2clk", "core2only"};
+
+codec::TestRate test_rate(CodecTest m) {
+    return m == CodecTest::Rate8k  ? codec::TestRate::Both8k
+           : m == CodecTest::Adc8k ? codec::TestRate::Adc8k
+           : m == CodecTest::Dac8k ? codec::TestRate::Dac8k
+                                   : codec::TestRate::Normal;
+}
+CodecTest s_codec_test = CodecTest::On;
+
+const char* set_codec_test(CodecTest m) {
+    if (!g_state.codec_running.load()) return "コーデックが動いていない";
+    if (m == s_codec_test) return nullptr;
+    // 音のタスクを休ませてから（I2S を受けている途中で止めないように）
+    audio_path::pause(true);
+    for (int i = 0; i < 50 && !audio_path::paused(); ++i) vTaskDelay(pdMS_TO_TICKS(10));
+    if (!audio_path::paused()) return "音のタスクが休まない";
+    bool ok = true;
+    if (s_codec_test == CodecTest::ClkOff) ok = codec::test_set_clocks(true) && ok;
+    if (s_codec_test == CodecTest::I2sOff) ok = codec::test_set_link(true) && ok;
+    if (test_rate(s_codec_test) != codec::TestRate::Normal) ok = codec::test_set_rate(codec::TestRate::Normal) && ok;
+    if (s_codec_test == CodecTest::AdcOff) ok = codec::test_set_adc(true) && ok;
+    if (s_codec_test == CodecTest::Core2Clk || s_codec_test == CodecTest::Core2Only)
+        ok = codec::test_set_core2_clock(false, true) && ok;
+    if (test_rate(m) != codec::TestRate::Normal) ok = codec::test_set_rate(test_rate(m)) && ok;
+    if (m == CodecTest::AdcOff) ok = codec::test_set_adc(false) && ok;
+    if (m == CodecTest::ClkOff) ok = codec::test_set_clocks(false) && ok;
+    if (m == CodecTest::I2sOff) ok = codec::test_set_link(false) && ok;
+    if (m == CodecTest::Core2Clk) ok = codec::test_set_core2_clock(true, true) && ok;
+    if (m == CodecTest::Core2Only) ok = codec::test_set_core2_clock(true, false) && ok;
+    s_codec_test = m;
+    // adcoff では音のタスクを動かしたままにする（ADCDAT が最後の値をくり返すことを、状態の入力の大きさでも見られる）
+    if (m == CodecTest::On || m == CodecTest::AdcOff) audio_path::pause(false);
+    ESP_LOGW("ui", "コーデックの試験：%s%s", kCodecTestNames[static_cast<int>(m)], ok ? "" : "（失敗あり）");
+    return ok ? nullptr : "切り替えの途中で失敗した";
+}
+
 void print_status() {
     char peer[40], drop[12];
     state_get_peer_name(peer, sizeof(peer));
@@ -1049,19 +1287,26 @@ void print_status() {
     Codec codec = g_state.codec.load();
     int role = bt_ag::link_role();
     static constexpr const char* kA2dpNames[] = {"off", "idle", "connecting", "connected", "starting", "streaming"};
+    static constexpr const char* kModeNames[] = {"idle", "to_listen", "listen", "to_talk", "talk", "hold"};
     printf("@status uptime_s=%lu screen=%s display=%s bt=%s role=%s reconnecting=%d peer=\"%s\" codec=%s "
-           "audio_wanted=%d loopback=%d drop=%s battery=%d charging=%d usb=%d gain=%d autoconnect=%d "
+           "audio_wanted=%d loopback=%d drop=%s battery=%d charging=%d usb=%d axp_read_errors=%lu gain=%d autoconnect=%d "
            "radio_codec=%d radio_in_l=%.1f radio_in_r=%.1f a2dp_out_l=%.1f a2dp_out_r=%.1f codec_timeouts=%lu "
-           "overflows=%lu a2dp=%s\n",
+           "overflows=%lu codec_stalls=%lu codec_stall_at_s=%lu a2dp=%s mode=%s listen=%s a2dp_listen=%d hold_min=%d hold_left_s=%lu talk_ready_ms=%lu listen_back_ms=%lu codectest=%s\n",
            (unsigned long)(millis32() / 1000), kScreenNames[static_cast<int>(s_screen)], s_screen_on ? "on" : "off",
            kBtNames[static_cast<int>(g_state.bt_state.load())], role == 0 ? "central" : role == 1 ? "peripheral" : "-",
            bt_ag::reconnecting(), peer, codec == Codec::Msbc ? "msbc" : codec == Codec::Cvsd ? "cvsd" : "none",
-           bt_ag::audio_wanted(), g_state.loopback.load(), drop, s_battery, s_charging, usb_power(),
+           bt_ag::audio_wanted(), g_state.loopback.load(), drop, s_battery, s_charging, s_usb,
+           static_cast<unsigned long>(s_axp_read_errors),
            g_state.hf_mic_gain.load(), g_state.reconnect_on_boot.load(), g_state.codec_running.load(),
            g_state.radio_in_l_x10.load() / 10.0, g_state.radio_in_r_x10.load() / 10.0,
            g_state.a2dp_out_l_x10.load() / 10.0, g_state.a2dp_out_r_x10.load() / 10.0,
            (unsigned long)g_state.codec_timeouts.load(),
-           (unsigned long)g_state.ring_overflows.load(), kA2dpNames[static_cast<int>(g_state.a2dp_state.load())]);
+           (unsigned long)g_state.ring_overflows.load(), (unsigned long)g_state.codec_stalls.load(),
+           (unsigned long)(g_state.codec_stall_at_ms.load() / 1000), kA2dpNames[static_cast<int>(g_state.a2dp_state.load())],
+           kModeNames[static_cast<int>(radio_mode::phase())], radio_mode::listening_a2dp() ? "a2dp" : "hfp",
+           radio_mode::a2dp_listen(), radio_mode::hold_min(), (unsigned long)radio_mode::hold_left_sec(),
+           (unsigned long)radio_mode::last_talk_ready_ms(),
+           (unsigned long)radio_mode::last_listen_back_ms(), kCodecTestNames[static_cast<int>(s_codec_test)]);
     // インカムへ送る経路（HFP・A2DP）ごとの数
     const struct {
         const char* name;
@@ -1160,15 +1405,15 @@ int parse_hci_params(const char* s, uint8_t* out, int max) {
 void run_command(char* line) {
     char cmd[128];
     strlcpy(cmd, line, sizeof(cmd));  // 返事に付ける（line は区切って使う）
-    char* w[4] = {};
-    int n = split_words(line, w, 4);
+    char* w[6] = {};
+    int n = split_words(line, w, 6);
     if (n == 0) return;
     auto is = [&](const char* name) { return strcmp(w[0], name) == 0; };
     auto arg_is = [&](const char* s) { return w[1] && strcmp(w[1], s) == 0; };
     // 1 つ目の引数から行の終わりまで（note）
     const char* rest = w[1] ? cmd + (w[1] - line) : "";
     bool on;
-    int v, x, y;
+    int v, x, y, z;
 
     if (is("help")) {
         for (const char* h : kHelp) printf("@help %s\n", h);
@@ -1185,6 +1430,65 @@ void run_command(char* line) {
         reply(cmd, set_audio(on));
     } else if (is("loopback") && parse_on_off(w[1], &on)) {
         reply(cmd, set_loopback(on));
+    } else if (is("a2dplisten") && parse_on_off(w[1], &on)) {
+        radio_mode::set_a2dp_listen(on);
+        reply_ok(cmd);
+    } else if (is("hold") && parse_int(w[1], &v) &&
+               std::find(std::begin(radio_mode::kHoldChoices), std::end(radio_mode::kHoldChoices), v) !=
+                   std::end(radio_mode::kHoldChoices)) {
+        radio_mode::set_hold_min(v);
+        reply_ok(cmd);
+    } else if (is("codecreg") && w[1] && w[2]) {
+        char* e1;
+        char* e2;
+        const long reg = strtol(w[1], &e1, 0);
+        const long val = strtol(w[2], &e2, 0);
+        if (*e1 || *e2 || reg < 0 || reg > 0x7F || val < 0 || val > 0x1FF) {
+            reply_err(cmd, "reg 0〜0x7F、値 0〜0x1FF");
+        } else {
+            reply(cmd, codec::test_write_reg(static_cast<std::uint8_t>(reg), static_cast<std::uint16_t>(val))
+                           ? nullptr
+                           : "書けなかった");
+        }
+    } else if (is("codecdiag")) {
+        printf("@codecdiag %s\n", codec::boot_note());
+        reply_ok(cmd);
+    } else if (is("i2cstress") && (!w[1] || parse_on_off(w[1], &on))) {
+        if (w[1]) s_stress_on = on;
+        print_stress();
+        reply_ok(cmd);
+    } else if (is("i2cphase") && arg_is("cap") && parse_int(w[2], &v) && v >= 0) {
+        i2c_phase::capture(v, 0x01);
+        reply_ok(cmd);
+    } else if (is("i2cphase") && parse_int(w[1], &v) && parse_int(w[2], &x) && parse_int(w[3], &y) &&
+               parse_int(w[4], &z) && v >= 0 && x >= v && y > 0 && z > 0) {
+        i2c_phase::sweep(v, x, y, z, 0x01);
+        reply_ok(cmd);
+    } else if (is("clocks")) {
+        const int32_t bclk = clock_probe::measure_hz(codec_link::kBclkPin, 100);
+        const int32_t lrck = clock_probe::measure_hz(codec_link::kLrckPin, 100);
+        const int32_t adcdat = clock_probe::measure_hz(codec_link::kFromCodecPin, 100);
+        printf("@clocks bclk=%ld lrck=%ld adcdat=%ld\n", (long)bclk, (long)lrck, (long)adcdat);
+        reply_ok(cmd);
+    } else if (is("codectest") && w[1] &&
+               std::find_if(std::begin(kCodecTestNames), std::end(kCodecTestNames),
+                            [&](const char* s) { return strcmp(s, w[1]) == 0; }) != std::end(kCodecTestNames)) {
+        const auto* p = std::find_if(std::begin(kCodecTestNames), std::end(kCodecTestNames),
+                                     [&](const char* s) { return strcmp(s, w[1]) == 0; });
+        reply(cmd, set_codec_test(static_cast<CodecTest>(p - std::begin(kCodecTestNames))));
+    } else if (is("codecprobe")) {
+        if (s_codec_test != CodecTest::On || !g_state.codec_running.load()) {
+            reply_err(cmd, "codectest on のときだけ使える");
+        } else {
+            char note[240];
+            codec::probe_and_restore(note, sizeof(note));
+            ESP_LOGW("ui", "%s", note);
+            printf("@codecprobe %s\n", note);
+            reply_ok(cmd);
+        }
+    } else if (is("ptt") && parse_on_off(w[1], &on)) {
+        radio_mode::ptt(on);
+        reply_ok(cmd);
     } else if (is("a2dp") && parse_on_off(w[1], &on)) {
         if (on) {
             reply(cmd, a2dp_src::on());
@@ -1330,6 +1634,7 @@ void ui_task(void*) {
             poll_serial();
             if (s_screen_on) continue;  // display on で点けた
             uint32_t t = millis32();
+            stress_tick(t);
             if (t - last_power_off >= kScreenOffPowerMs) {
                 read_power();
                 last_power_off = t;
@@ -1352,9 +1657,15 @@ void ui_task(void*) {
 
         M5.update();
         bool input = handle_input();
+        static radio_mode::Phase s_shown_phase = radio_mode::Phase::Idle;
+        if (radio_mode::phase() != s_shown_phase) {
+            s_shown_phase = radio_mode::phase();
+            input = true;
+        }
         if (poll_serial()) input = true;
         uint32_t now = millis32();
         update_stats(now);
+        stress_tick(now);
         if (s_battery_empty) graceful_shutdown(kBatteryEmptyMessage);
 
         if (!s_screen_on) {

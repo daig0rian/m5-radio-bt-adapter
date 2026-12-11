@@ -3013,7 +3013,7 @@
 		(uuid "77b694c5-7b55-45ec-bd5c-a8098e8b1836")
 	)
 	(no_connect
-		(at 88.9 101.6)
+		(at 88.9 104.14)
 		(uuid "b217af17-294f-452f-9d2b-8475fd977afc")
 	)
 	(no_connect
@@ -3037,7 +3037,7 @@
 		(uuid "d8b3ea5f-5ea4-4182-b380-d439bdf67bcd")
 	)
 	(no_connect
-		(at 63.5 106.68)
+		(at 63.5 104.14)
 		(uuid "de4775cf-0476-4d24-bd4d-0d4eb00f0054")
 	)
 	(no_connect
@@ -3236,7 +3236,7 @@
 	)
 	(wire
 		(pts
-			(xy 63.5 104.14) (xy 58.42 104.14)
+			(xy 63.5 106.68) (xy 58.42 106.68)
 		)
 		(stroke
 			(width 0)
@@ -3486,7 +3486,7 @@
 	)
 	(wire
 		(pts
-			(xy 88.9 104.14) (xy 93.98 104.14)
+			(xy 88.9 101.6) (xy 93.98 101.6)
 		)
 		(stroke
 			(width 0)
@@ -3554,7 +3554,7 @@
 		)
 		(uuid "106a67ae-5cf2-4671-83c9-3c283d54782e")
 	)
-	(label "LRCK"
+	(label "LRCK_J1"
 		(at 205.74 99.06 180)
 		(effects
 			(font
@@ -3594,7 +3594,7 @@
 		)
 		(uuid "207bd985-580e-4511-bae1-e99013e1b337")
 	)
-	(label "LRCK"
+	(label "LRCK_J1"
 		(at 154.94 99.06 180)
 		(effects
 			(font
@@ -3705,7 +3705,7 @@
 		(uuid "42a91873-2231-472e-a457-7c396f628f94")
 	)
 	(label "SCL"
-		(at 93.98 104.14 0)
+		(at 93.98 106.68 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -3714,7 +3714,7 @@
 		)
 		(uuid "4447eb80-d6b3-42f8-ab79-c58a4173b412")
 	)
-	(label "ADCDAT"
+	(label "ADCDAT_J1"
 		(at 205.74 91.44 180)
 		(effects
 			(font
@@ -3754,7 +3754,7 @@
 		)
 		(uuid "5661b3a8-7200-466e-8ba1-505ea9943d76")
 	)
-	(label "ADCDAT"
+	(label "ADCDAT_J1"
 		(at 154.94 91.44 180)
 		(effects
 			(font
@@ -3774,7 +3774,7 @@
 		)
 		(uuid "6e5ba7af-2796-46c8-927a-86e91c063659")
 	)
-	(label "BCLK"
+	(label "BCLK_J1"
 		(at 205.74 88.9 180)
 		(effects
 			(font
@@ -3815,7 +3815,7 @@
 		(uuid "8ab0798b-0108-4432-b156-e673bfc8ecd6")
 	)
 	(label "SDA"
-		(at 58.42 104.14 180)
+		(at 58.42 106.68 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -3954,7 +3954,7 @@
 		)
 		(uuid "f2d2e2e5-5958-43d9-967a-6bb56a3ee4a5")
 	)
-	(label "BCLK"
+	(label "BCLK_J1"
 		(at 154.94 88.9 180)
 		(effects
 			(font
@@ -6484,7 +6484,7 @@
 		(uuid "59dad559-dbda-4de6-8090-96467e2cfff2")
 	)
 	(label "PTT"
-		(at 93.98 106.68 0)
+		(at 93.98 101.6 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -6513,7 +6513,7 @@
 		)
 		(uuid "802b13dd-01c3-4780-92d5-26b99a8728f7")
 	)
-	(text "PTT（#14）：G33 を L にすると K401 の LED が光り、SW1・SW2 を 390k ずつ通して GND に落とす（CT-M11 の取扱説明書の接続例 1）"
+	(text "PTT（#14）：G14 を L にすると K401 の LED が光り、SW1・SW2 を 390k ずつ通して GND に落とす（CT-M11 の取扱説明書の接続例 1）"
 		(exclude_from_sim no)
 		(at 111.76 62.23 0)
 		(effects
@@ -6524,7 +6524,7 @@
 		)
 		(uuid "8727005f-9163-479a-93c7-28f840afd4dd")
 	)
-	(text "G33 は Core2 の中で 5.1k でプルアップされているので、起動中は LED が光らない。K401 は 4 ピンの IC ソケットに差す"
+	(text "G14 は ESP32 のリセットの直後に内部でプルアップされるので、起動中は LED が光らない。K401 は 4 ピンの IC ソケットに差す"
 		(exclude_from_sim no)
 		(at 111.76 66.04 0)
 		(effects
@@ -6534,6 +6534,385 @@
 			(justify left bottom)
 		)
 		(uuid "c6f71f4f-6b13-40c5-be81-a51b2b9de89a")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 111.76 111.76 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "f6e36df7-0679-4e73-a8b2-9cfffdc9c4ab")
+		(property "Reference" "R501"
+			(at 111.76 109.22 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "220"
+			(at 111.76 114.3 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_THT:R_Axial_DIN0204_L3.6mm_D1.6mm_P2.54mm_Vertical"
+			(at 111.76 111.76 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 111.76 111.76 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 111.76 111.76 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "0e7d4b18-3f32-4401-ac69-24a78f272bf3")
+		)
+		(pin "2"
+			(uuid "88e82fdf-a172-4299-8aa1-0e10fd0e4b35")
+		)
+		(instances
+			(project "proto-dev"
+				(path "/5b48d1ea-6472-49ef-9f6e-681a51058fcc"
+					(reference "R501")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 102.87 111.76) (xy 107.95 111.76)
+		)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(uuid "258b1d70-d4c8-4d29-bb4e-37222e2b615c")
+	)
+	(label "BCLK"
+		(at 102.87 111.76 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "8935dc9e-8bea-489e-8d8a-8397f0884235")
+	)
+	(wire
+		(pts
+			(xy 115.57 111.76) (xy 123.19 111.76)
+		)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(uuid "75890eca-61d7-44cc-b86e-12caf7bd9e46")
+	)
+	(label "BCLK_J1"
+		(at 123.19 111.76 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "073938ba-2cc4-4efe-8a35-f011963a292b")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 111.76 119.38 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "8cdd67c7-2740-441c-b305-7c779723d98c")
+		(property "Reference" "R502"
+			(at 111.76 116.84 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "220"
+			(at 111.76 121.92 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_THT:R_Axial_DIN0204_L3.6mm_D1.6mm_P2.54mm_Vertical"
+			(at 111.76 119.38 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 111.76 119.38 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 111.76 119.38 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "a6ecc89a-bb01-45ec-8cbb-def621e73b0f")
+		)
+		(pin "2"
+			(uuid "72d301a7-b3b4-4c43-91e5-4b91b022ed2f")
+		)
+		(instances
+			(project "proto-dev"
+				(path "/5b48d1ea-6472-49ef-9f6e-681a51058fcc"
+					(reference "R502")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 102.87 119.38) (xy 107.95 119.38)
+		)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(uuid "5824a4a8-cb44-4cec-b11f-6af0e7f193f8")
+	)
+	(label "ADCDAT"
+		(at 102.87 119.38 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "d42cb6d8-fe6b-4a16-9c99-84f477941053")
+	)
+	(wire
+		(pts
+			(xy 115.57 119.38) (xy 123.19 119.38)
+		)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(uuid "b3a7a8da-0e26-4ae7-bf8e-d6181da39465")
+	)
+	(label "ADCDAT_J1"
+		(at 123.19 119.38 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "75392695-ddae-43ce-b2f1-c475ebae4752")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 111.76 127.0 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "c53325e5-51c5-4839-8001-38a061b253ef")
+		(property "Reference" "R503"
+			(at 111.76 124.46 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "220"
+			(at 111.76 129.54 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_THT:R_Axial_DIN0204_L3.6mm_D1.6mm_P2.54mm_Vertical"
+			(at 111.76 127.0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 111.76 127.0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 111.76 127.0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "882cb9ff-6382-4aae-b906-4a65366e53b5")
+		)
+		(pin "2"
+			(uuid "2c951e28-d704-4cc0-b304-08abe89ed132")
+		)
+		(instances
+			(project "proto-dev"
+				(path "/5b48d1ea-6472-49ef-9f6e-681a51058fcc"
+					(reference "R503")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 102.87 127.0) (xy 107.95 127.0)
+		)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(uuid "f626daf1-d268-425a-b5fd-cd0679931299")
+	)
+	(label "LRCK"
+		(at 102.87 127.0 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "fd9c3a2a-0c5f-494c-b234-f7def8c0d656")
+	)
+	(wire
+		(pts
+			(xy 115.57 127.0) (xy 123.19 127.0)
+		)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(uuid "9553fa28-6a7f-40a0-882c-21b6e1c25049")
+	)
+	(label "LRCK_J1"
+		(at 123.19 127.0 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "fbae37f5-141f-475a-acc1-7e1aee6c227a")
+	)
+	(text "R501〜R503：WM8731 が駆動する BCLK・ADCDAT・LRCK の電流をしぼり、内部の I2C の SCL の取り違えを防ぐ"
+		(exclude_from_sim no)
+		(at 95.25 132.08 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "b20ea8fa-6762-46a6-b510-cbba1eaed280")
+	)
+	(text "BCLK・ADCDAT は、MIKROE-506 の R3・R4（51Ω）と合わせて約 270Ω。J1 のすぐ脇に立てて付ける"
+		(exclude_from_sim no)
+		(at 95.25 134.62 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "88f48d6e-17b7-4612-9732-538674bbf70e")
 	)
 	(sheet_instances
 		(path "/"
